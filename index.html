@@ -69,6 +69,13 @@ tr.cur td{background:var(--paper2)}
 .setup{max-width:520px;margin:6vh auto;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:20px 22px}
 .setup h2{font-family:var(--display);color:var(--ink);font-size:20px;letter-spacing:.06em}
 .setup p{margin:.3rem 0 .9rem}
+.rules{margin:0 0 18px;padding-left:1.3em;display:flex;flex-direction:column;gap:8px;font-size:15px;line-height:1.5}
+.rules b{font-family:var(--head);font-weight:400;font-size:16.5px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:12px 10px;min-height:64px}
+.choice .ct{font-family:var(--display);font-size:15px;letter-spacing:.04em}
+.choice .cs{font-size:12.5px;color:var(--muted);font-weight:400}
+@media (max-width:420px){.choices{grid-template-columns:1fr}}
 .setup label{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:6px 0}
 .names{display:flex;flex-direction:column;gap:5px;margin:6px 0 12px}
 .end{font-family:var(--head);font-size:16px}
@@ -98,8 +105,8 @@ tr.cur td{background:var(--paper2)}
 
 
 <div class="wrap">
-  <header><h1>First Land</h1><span class="sub">Zeptah's tiles on their own: lay land, finish regions, name your world. Placeholder art.</span>
-    <span style="flex:1"></span><label class="sub"><input type="checkbox" id="showEdges"> Show tile edges</label><button type="button" id="newBtn">New game</button></header>
+  <header><h1>First Land</h1><span class="sub" id="subline">Zeptah's tiles on their own: lay land, finish regions, name your world. Placeholder art.</span>
+    <span style="flex:1"></span><label class="sub"><input type="checkbox" id="showEdges"> Show tile edges</label><button type="button" id="newBtn">Menu</button></header>
   <div id="setupView" hidden></div>
   <div id="gameView" class="game" hidden>
     <div class="boardbox"><svg id="board" role="img" aria-label="The map"></svg></div>
@@ -441,6 +448,7 @@ function miniTile(t){const k=t.edges.join('')+t.centre;let n=7;for(let i=0;i<k.l
   return '<svg viewBox="0 0 1 .9" aria-hidden="true">'+tileSVG(t.edges,t.centre,{p:[[.5,.07],[.93,.82],[.07,.82]],c:[.5,.57]},n%997)+'</svg>';}
 
 function show(){
+  const sub=$('subline');if(sub)sub.hidden=!G;$('newBtn').hidden=!G;const se=$('showEdges').closest('label');if(se)se.hidden=!G;
   if(!G){$('setupView').hidden=false;$('gameView').hidden=true;renderSetup();return;}
   $('setupView').hidden=true;$('gameView').hidden=false;
   const R=render();const who=G.players[G.cur];const multi=G.players.length>1;const me=getMe();const myTurn=!G.over&&(!multi||me===G.cur);
@@ -482,18 +490,19 @@ function show(){
   $('log').innerHTML=G.log.slice().reverse().map(l=>'<li>'+esc(l)+'</li>').join('');
 }
 function renderSetup(){
-  let saved=null;try{saved=localStorage.getItem('firstland.game');}catch(e){}
-  $('setupView').innerHTML='<div class="setup"><h2>Today’s map</h2><p>Everyone gets the same tiles today: 48 of them. Build your map, then share your score and compare.</p>'+
-   '<div class="acts"><button type="button" class="primary" id="dailyBtn">'+(lsGet('firstland.daily.'+todayKey())?'Continue today’s map':'Play today’s map')+'</button></div>'+
-   '<h2 style="margin-top:22px">Or a map of your own</h2><p>Lay Zeptah’s triangle tiles so every edge matches. Finish a region of one biome, with no land running to the edge of the map, and score a point for each tile emblem inside it: the round seal at a tile’s centre shows its main biome. Thin edges close a region but don’t count. Three commissions pay extra. For your first three turns the map shows where your tile fits; after that, finding the fit is yours.</p><p class="hint">Playing with friends on their own phones: put your name first. After each turn, tap <b>Send my move</b> and send the link to the group chat; whoever is next opens the newest link.</p>'+
-   '<label>Players <select id="np">'+[1,2,3,4].map(n=>'<option value="'+n+'">'+n+(n===1?' (solo)':'')+'</option>').join('')+'</select></label>'+
-   '<div class="names" id="namesBox"></div>'+
-   '<label>Length <select id="len"><option value="short">Short: 48 tiles</option><option value="standard" selected>Standard: 72 tiles</option><option value="grand">Grand: 120 tiles</option></select></label>'+
-   '<div class="acts"><button type="button" id="startBtn">Lay the first land</button>'+(saved?'<button type="button" id="contBtn">Continue the saved map</button>':'')+'</div></div>';
-  const names=()=>{const n=+$('np').value;$('namesBox').innerHTML=Array.from({length:n},(_,i)=>'<input type="text" id="pn'+i+'" aria-label="Player '+(i+1)+' name" value="'+(n===1?'You':'Player '+(i+1))+'">').join('');};
-  $('np').addEventListener('change',names);names();$('dailyBtn').addEventListener('click',startDaily);
-  $('startBtn').addEventListener('click',()=>{const n=+$('np').value;newGame(Array.from({length:n},(_,i)=>($('pn'+i).value||('Player '+(i+1))).trim()),$('len').value);});
-  if(saved)$('contBtn').addEventListener('click',()=>{try{G=JSON.parse(saved);}catch(e){G=null;}show();});
+  let saved=null;try{saved=JSON.parse(localStorage.getItem('firstland.game')||'null');}catch(e){}
+  const practice=saved&&!saved.daily&&!saved.over&&saved.players&&saved.players.length===1?saved:null;
+  const daily=lsGet('firstland.daily.'+todayKey());
+  $('setupView').innerHTML='<div class="setup"><ol class="rules">'+
+   '<li><b>Lay a tile.</b> Take one of the six in the row and place it touching the map, so every edge it touches shows the same land on both sides. Turn it to fit.</li>'+
+   '<li><b>Finish regions.</b> A region is all the connected land of one kind. It’s finished when none of it reaches the open edge of the map.</li>'+
+   '<li><b>Score it.</b> When your tile finishes a region, count the round emblems of that land inside it. 2 or more scores that many points.</li>'+
+   '<li><b>Commissions.</b> The first map to show one earns its points.</li>'+
+   '<li><b>The end.</b> When the last tile is laid, the highest score wins.</li></ol>'+
+   '<div class="choices"><button type="button" class="choice" id="startBtn"><span class="ct">'+(practice?'Continue Solo Practice':'Solo Practice')+'</span></button>'+
+   '<button type="button" class="choice primary" id="dailyBtn"><span class="ct">'+(daily?'Continue Today’s Map':'Play Today’s Map')+'</span><span class="cs">Compare against friends.</span></button></div></div>';
+  $('dailyBtn').addEventListener('click',startDaily);
+  $('startBtn').addEventListener('click',()=>{if(practice){G=practice;UI={sel:null,pending:null,hover:null,region:null};show();}else newGame(['You'],'standard');});
 }
 function save(){try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
 
