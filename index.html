@@ -229,7 +229,8 @@ function applyMove(i,x,y,r){const t=G.row[i];if(!t||G.grid[K(x,y)]||!fits(t,x,y)
   return true;}
 function lay(){const P=UI.pending;if(!P)return;const mover=G.cur;if(!applyMove(UI.sel,P.x,P.y,P.rots[P.ri]))return;
   UI.sel=null;UI.pending=null;UI.hover=null;if(G.players.length>1){UI.sent=false;UI.justMoved=mover;writeHash();}
-  if(G.daily)lsSet('firstland.daily.'+G.daily,packMoves(G.moves));save();show();}
+  if(G.daily)lsSet('firstland.daily.'+G.daily,packMoves(G.moves));
+  if(G.challenge&&!G.daily)lsSet('firstland.ch.'+G.seed.toString(36)+'.'+G.length,packMoves(G.moves));save();show();}
 
 function endGame(why){G.over=true;say(why);const best=Math.max(...G.players.map(p=>p.score));
   if(G.players.length===1){const m=SOLO_MARK[G.length];say(G.players[0].score>=m?'A cartographer’s map: '+G.players[0].score+' points beats the mark of '+m+'.':'Final score '+G.players[0].score+'. The mark for a '+G.length+' game is '+m+'.');}
@@ -278,6 +279,18 @@ function startDaily(){const key=todayKey();newGame(['You'],DAILY_LENGTH,dailySee
   try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
   UI={sel:null,pending:null,hover:null,region:null};try{history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}save();show();}
 const EMOJI={G:'🌾',F:'🌲',M:'⛰️',W:'🌊',D:'🏜️'};
+/* ---------- challenge links: the same tiles, and the score to beat ---------- */
+const myName=()=>(lsGet('firstland.name')||'').trim();
+function challengeUrl(){return location.href.split('#')[0]+'#c='+[G.seed.toString(36),LCODE[G.length],G.players[0].score,encName(myName()||'A friend'),G.daily||''].join('.');}
+function parseChallenge(code){const f=String(code).split('.');if(f.length<4)return null;const seed=parseInt(f[0],36),length=LFROM[f[1]],score=parseInt(f[2],10);
+  let by='A friend';try{by=decodeURIComponent(f[3])||by;}catch(e){}const date=/^\d{4}-\d{2}-\d{2}$/.test(f[4]||'')?f[4]:'';
+  return Number.isFinite(seed)&&length&&Number.isFinite(score)?{seed,length,score,by:by.slice(0,30),date}:null;}
+function startChallenge(c){
+  if(c.date&&c.date===todayKey()){startDaily();G.challenge={by:c.by,score:c.score};save();show();return;}  /* today's map: the same as playing the daily */
+  newGame(['You'],c.length,c.seed,true);G.challenge={by:c.by,score:c.score,date:c.date};
+  const key='firstland.ch.'+c.seed.toString(36)+'.'+c.length;const saved=lsGet(key)||'';for(const [i,x,y,r] of unpackMoves(saved)){if(G.over||!applyMove(i,x,y,r))break;}
+  try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
+  UI={sel:null,pending:null,hover:null,region:null};save();show();}
 /* ---------- Share my map: a picture of the finished map with the date and score ---------- */
 let FONTCSS=null;
 async function embeddedFonts(){if(FONTCSS!==null)return FONTCSS;FONTCSS='';try{
@@ -301,8 +314,10 @@ async function mapImage(){const svg=$('board');const vb=svg.getAttribute('viewBo
   cx.fillStyle='#27221a';cx.textAlign='center';cx.font='700 58px Cinzel, Georgia, serif';cx.fillText('FIRST LAND',W/2,78);
   cx.font='italic 30px "IM Fell English", Georgia, serif';cx.fillStyle='#4a3b28';
   cx.fillText((G.daily?'Today’s map · '+dayLabel(G.daily):'A map of my own')+' · '+G.players[0].score+' points',W/2,124);
-  cx.font='22px "IM Fell English", Georgia, serif';cx.fillStyle='#6a5e45';cx.fillText((location.host||'mashtios.github.io')+(location.host?location.pathname.replace(/index\.html$/,''):'/first-land/'),W/2,H-32);
+  cx.font='22px "IM Fell English", Georgia, serif';cx.fillStyle='#6a5e45';
+  cx.fillText((myName()?'Drawn by '+myName()+' · ':'')+'Same tiles, can you beat '+G.players[0].score+'? '+(location.host||'mashtios.github.io')+(location.host?location.pathname.replace(/index\.html$/,''):'/first-land/'),W/2,H-32);
   const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return new File([blob],'first-land-'+(G.daily||'map')+'.png',{type:'image/png'});}
+function signField(){return '<input type="text" id="signName" maxlength="24" placeholder="Sign your map (your name)" aria-label="Your name, for the challenge" value="'+esc(myName())+'" style="width:100%">';}
 function mapButton(){prepareMap();return UI.mapFailed?'':'<button type="button" class="primary" id="mapShare"'+(UI.mapFile?'':' disabled')+'>'+(UI.mapFile?'Share my map':'Drawing your map…')+'</button>';}
 function prepareMap(){if(UI.mapFile||UI.mapBusy||!G||!G.over||G.players.length>1)return;UI.mapBusy=true;
   mapImage().then(f=>{UI.mapFile=f;UI.mapBusy=false;show();}).catch(()=>{UI.mapBusy=false;UI.mapFailed=true;show();});}
@@ -311,13 +326,10 @@ async function shareMap(){const f=UI.mapFile;if(!f)return;const text=shareText()
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();UI.mapSaved=true;show();}
 function shareText(){const R=regions().filter(r=>r.done&&(G.scored[r.key]||0)>0).sort((a,b)=>b.size-a.size).slice(0,6);
   const names=R.filter(r=>G.names[r.key]).slice(0,2).map(r=>G.names[r.key]);
-  return 'First Land · '+(G.daily?dayLabel(G.daily):'my map')+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'')+'\n'+location.href.split('#')[0];}
-async function shareDaily(){const R=regions().filter(r=>r.done&&(G.scored[r.key]||0)>0).sort((a,b)=>b.size-a.size).slice(0,6);
-  const names=R.filter(r=>G.names[r.key]).slice(0,2).map(r=>G.names[r.key]);
-  const text='First Land · '+dayLabel(G.daily)+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'');
-  const url=location.href.split('#')[0];
-  if(navigator.share){try{await navigator.share({title:'First Land',text,url});UI.shared=true;show();return;}catch(e){if(e&&e.name==='AbortError')return;}}
-  try{await navigator.clipboard.writeText(text+'\n'+url);UI.copied=true;}catch(e){UI.showLink=true;UI.shareText=text+' '+url;}UI.shared=true;show();}
+  return 'First Land · '+(G.daily?dayLabel(G.daily):'my map')+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'')+'\nSame tiles, can you beat '+G.players[0].score+'? '+challengeUrl();}
+async function shareDaily(){const text=shareText();
+  if(navigator.share){try{await navigator.share({title:'First Land',text});UI.shared=true;show();return;}catch(e){if(e&&e.name==='AbortError')return;}}
+  try{await navigator.clipboard.writeText(text);UI.copied=true;}catch(e){UI.showLink=true;UI.shareText=text;}UI.shared=true;show();}
 
 /* ---------- drawing ---------- */
 const SVGNS='http://www.w3.org/2000/svg';
@@ -486,7 +498,9 @@ function show(){
   if(!G){$('setupView').hidden=false;$('gameView').hidden=true;renderSetup();return;}
   $('setupView').hidden=true;$('gameView').hidden=false;
   const R=render();const who=G.players[G.cur];const multi=G.players.length>1;const me=getMe();const myTurn=!G.over&&(!multi||me===G.cur);
+  const chal=G.challenge?'<div class="hint">Challenge from '+esc(G.challenge.by)+': beat '+G.challenge.score+'.</div>':'';
   let turn=G.daily?'<span class="end">Today’s map · '+esc(dayLabel(G.daily))+'</span>'+(G.over?'<div class="hint">Finished. A new map arrives tomorrow.</div>':''):G.over?'<span class="end">The map is finished.</span>':(multi?(myTurn?'<b>Your turn</b>, '+esc(who.name):'<b>'+esc(who.name)+'</b> to lay a tile'):'Lay a tile');
+  turn+=chal;
   if(multi&&me!=null)turn+='<div class="hint">You are '+esc(G.players[me].name)+' · <button type="button" class="linkish" id="whoBtn">not you?</button></div>';
   const fr=multi?freshness():'ok';
   if(fr==='old')turn+='<div class="warnline">This is an older link: you’ve already seen a later move. <button type="button" id="latestBtn">Open the latest</button></div>';
@@ -499,9 +513,10 @@ function show(){
   else if(multi&&UI.justMoved!=null&&!UI.sent){hint=G.over?'The map is finished. Send it so everyone sees the final scores.':'Send the map to '+who.name+' so they can take their turn.';acts='<button type="button" class="primary" id="sendBtn">Send my move</button>';}
   else if(multi&&UI.sent&&UI.justMoved!=null){hint=(UI.copied?'Copied. Paste it into your chat. ':UI.showLink?'Copy this link into your chat: ':'Sent. ')+(G.over?'':'Waiting for '+who.name+'.');
     acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(linkUrl())+'" aria-label="Game link" style="width:100%">':'')+'<button type="button" id="sendBtn">Send again</button>';}
-  else if(G.over&&G.daily){const m=SOLO_MARK[G.length];hint=(G.players[0].score>=m?'You beat today’s mark of '+m+'. ':'Today’s mark was '+m+'. ')+(UI.shared?(UI.copied?'Copied: paste it into your chat.':UI.showLink?'Copy this into your chat:':'Shared.'):'Name your regions, then share your score.');
-    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
-  else if(G.over&&G.players.length===1){hint='Name the regions you finished, then share your map.'+(UI.mapSaved?' Saved the picture to your downloads.':'');acts=mapButton();}
+  else if(G.over&&G.players.length===1&&(G.daily||G.challenge)){const m=SOLO_MARK[G.length],sc=G.players[0].score,c=G.challenge;
+    hint=(c?(sc>c.score?'You beat '+c.by+'’s '+c.score+'. ':sc===c.score?'A tie with '+c.by+' at '+c.score+'. ':c.by+' wins with '+c.score+'. '):(sc>=m?'You beat today’s mark of '+m+'. ':'Today’s mark was '+m+'. '))+(UI.shared?(UI.copied?'Copied: paste it into your chat.':UI.showLink?'Copy this into your chat:':'Shared.'):'Name your regions, then share your score.');
+    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+signField()+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
+  else if(G.over&&G.players.length===1){hint='Name the regions you finished, then share your map.'+(UI.mapSaved?' Saved the picture to your downloads.':'');acts=signField()+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
   else if(G.over)hint='Name the regions you finished, then start a new map.';
   else if(multi&&!myTurn){hint='Waiting for '+who.name+'. When they send their move, open the newest link.';acts='<button type="button" id="sendBtn">Share the map</button>';}
   else if(UI.pending){const n=UI.pending.rots.length;hint=n>1?'It fits '+n+' ways. Turn it until it looks right, then lay it.':'Lay it here, or take it back.';
@@ -553,6 +568,7 @@ $('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstla
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
   if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
+$('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
 $('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
 document.addEventListener('keydown',e=>{if(!G||e.target.tagName==='INPUT')return;
   if(e.key==='Escape'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;}show();}
@@ -562,10 +578,12 @@ $('showEdges').addEventListener('change',()=>{if(G)render();});
 $('newBtn').addEventListener('click',()=>{G=null;UI={sel:null,pending:null,hover:null,region:null};try{localStorage.removeItem('firstland.game');history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}show();});
 
 try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({G}));}catch(e){}
-function fromHash(){const h=location.hash||'';if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
+function fromHash(){const h=location.hash||'';
+  if(h.startsWith('#c=')){const c=parseChallenge(decodeURIComponent(h.slice(3)));if(c){startChallenge(c);return true;}}
+  if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
   UI={sel:null,pending:null,hover:null,region:null,err};if(G){noteSeen(false);save();}return true;}
 window.addEventListener('hashchange',()=>{if(fromHash())show();});
-const start=d=>{if(!fromHash()&&d&&d.G)G=d.G;show();};
+const start=d=>{if(fromHash()){show();return;}if(d&&d.G)G=d.G;show();};
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data);
 window.__fl={get G(){return G},regions,slotsFor,lay,get UI(){return UI},newGame,encode,replay,applyMove};
 })();
