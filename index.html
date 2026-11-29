@@ -278,6 +278,40 @@ function startDaily(){const key=todayKey();newGame(['You'],DAILY_LENGTH,dailySee
   try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
   UI={sel:null,pending:null,hover:null,region:null};try{history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}save();show();}
 const EMOJI={G:'🌾',F:'🌲',M:'⛰️',W:'🌊',D:'🏜️'};
+/* ---------- Share my map: a picture of the finished map with the date and score ---------- */
+let FONTCSS=null;
+async function embeddedFonts(){if(FONTCSS!==null)return FONTCSS;FONTCSS='';try{
+  const css=await (await fetch('https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap')).text();
+  let out=css;for(const m of [...new Set(css.match(/url\([^)]+\)/g)||[])]){const u=m.slice(4,-1).replace(/['"]/g,'');
+    const buf=await (await fetch(u)).arrayBuffer();let bin='';const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+    out=out.split(m).join('url(data:font/woff2;base64,'+btoa(bin)+')');}
+  FONTCSS=out;}catch(e){FONTCSS='';}return FONTCSS;}
+async function mapImage(){const svg=$('board');const vb=svg.getAttribute('viewBox').split(' ').map(Number);
+  const clone=svg.cloneNode(true);clone.querySelectorAll('.slot,.regionhit,.chosen,.pending,.seal,.edgeline').forEach(e=>e.remove());
+  const pageCss=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n');
+  const st=document.createElementNS('http://www.w3.org/2000/svg','style');st.textContent=(await embeddedFonts())+'\n'+pageCss;clone.insertBefore(st,clone.firstChild);
+  const MW=1000,MH=Math.min(1250,Math.round(MW*vb[3]/vb[2]));const mw=Math.round(MH*vb[2]/vb[3]);
+  clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('width',mw);clone.setAttribute('height',MH);clone.removeAttribute('style');
+  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:'image/svg+xml'}));
+  const img=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=url;});
+  const W=1080,TOP=170,BOT=80,H=TOP+MH+BOT;const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');
+  cx.fillStyle='#efe4c6';cx.fillRect(0,0,W,H);cx.fillStyle='#e9dcb8';cx.fillRect(24,TOP-20,W-48,MH+40);
+  cx.drawImage(img,(W-mw)/2,TOP,mw,MH);URL.revokeObjectURL(url);
+  cx.strokeStyle='#3a2e1f';cx.lineWidth=3;cx.strokeRect(24,TOP-20,W-48,MH+40);cx.lineWidth=1;cx.strokeRect(32,TOP-12,W-64,MH+24);
+  cx.fillStyle='#27221a';cx.textAlign='center';cx.font='700 58px Cinzel, Georgia, serif';cx.fillText('FIRST LAND',W/2,78);
+  cx.font='italic 30px "IM Fell English", Georgia, serif';cx.fillStyle='#4a3b28';
+  cx.fillText((G.daily?'Today’s map · '+dayLabel(G.daily):'A map of my own')+' · '+G.players[0].score+' points',W/2,124);
+  cx.font='22px "IM Fell English", Georgia, serif';cx.fillStyle='#6a5e45';cx.fillText((location.host||'mashtios.github.io')+(location.host?location.pathname.replace(/index\.html$/,''):'/first-land/'),W/2,H-32);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return new File([blob],'first-land-'+(G.daily||'map')+'.png',{type:'image/png'});}
+function mapButton(){prepareMap();return UI.mapFailed?'':'<button type="button" class="primary" id="mapShare"'+(UI.mapFile?'':' disabled')+'>'+(UI.mapFile?'Share my map':'Drawing your map…')+'</button>';}
+function prepareMap(){if(UI.mapFile||UI.mapBusy||!G||!G.over||G.players.length>1)return;UI.mapBusy=true;
+  mapImage().then(f=>{UI.mapFile=f;UI.mapBusy=false;show();}).catch(()=>{UI.mapBusy=false;UI.mapFailed=true;show();});}
+async function shareMap(){const f=UI.mapFile;if(!f)return;const text=shareText();
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text});UI.mapShared=true;show();return;}}catch(e){if(e&&e.name==='AbortError')return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();UI.mapSaved=true;show();}
+function shareText(){const R=regions().filter(r=>r.done&&(G.scored[r.key]||0)>0).sort((a,b)=>b.size-a.size).slice(0,6);
+  const names=R.filter(r=>G.names[r.key]).slice(0,2).map(r=>G.names[r.key]);
+  return 'First Land · '+(G.daily?dayLabel(G.daily):'my map')+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'')+'\n'+location.href.split('#')[0];}
 async function shareDaily(){const R=regions().filter(r=>r.done&&(G.scored[r.key]||0)>0).sort((a,b)=>b.size-a.size).slice(0,6);
   const names=R.filter(r=>G.names[r.key]).slice(0,2).map(r=>G.names[r.key]);
   const text='First Land · '+dayLabel(G.daily)+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'');
@@ -466,7 +500,8 @@ function show(){
   else if(multi&&UI.sent&&UI.justMoved!=null){hint=(UI.copied?'Copied. Paste it into your chat. ':UI.showLink?'Copy this link into your chat: ':'Sent. ')+(G.over?'':'Waiting for '+who.name+'.');
     acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(linkUrl())+'" aria-label="Game link" style="width:100%">':'')+'<button type="button" id="sendBtn">Send again</button>';}
   else if(G.over&&G.daily){const m=SOLO_MARK[G.length];hint=(G.players[0].score>=m?'You beat today’s mark of '+m+'. ':'Today’s mark was '+m+'. ')+(UI.shared?(UI.copied?'Copied: paste it into your chat.':UI.showLink?'Copy this into your chat:':'Shared.'):'Name your regions, then share your score.');
-    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+'<button type="button" class="primary" id="dailyShare">Share my score</button>';}
+    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
+  else if(G.over&&G.players.length===1){hint='Name the regions you finished, then share your map.'+(UI.mapSaved?' Saved the picture to your downloads.':'');acts=mapButton();}
   else if(G.over)hint='Name the regions you finished, then start a new map.';
   else if(multi&&!myTurn){hint='Waiting for '+who.name+'. When they send their move, open the newest link.';acts='<button type="button" id="sendBtn">Share the map</button>';}
   else if(UI.pending){const n=UI.pending.rots.length;hint=n>1?'It fits '+n+' ways. Turn it until it looks right, then lay it.':'Lay it here, or take it back.';
@@ -516,9 +551,9 @@ $('board').addEventListener('click',e=>{if(!G)return;
 $('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstland.me.'+G.seed,'');try{localStorage.removeItem('firstland.me.'+G.seed);}catch(x){}UI.justMoved=null;show();}
   if(e.target.id==='latestBtn'){const seen=lsGet('firstland.seen.'+G.seed)||'';const code=encode().replace(/\.[0-9a-z]*$/,'.'+seen);const err=replay(code);try{history.replaceState(null,'','#g='+code);}catch(x){}UI.err=err;show();}});
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
-  if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
+  if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
-$('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;save();show();});
+$('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
 document.addEventListener('keydown',e=>{if(!G||e.target.tagName==='INPUT')return;
   if(e.key==='Escape'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;}show();}
   if((e.key==='r'||e.key==='R')&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
