@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="First Land: lay triangle tiles, finish regions, name your world. A new map every day.">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>First Land</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap">
+<style>
+/* Layout: the map is the page — a wide board on the left, a narrow cartographer's sidebar on the right (stacked on phones).
+   Placeholder art: each tile is three wedges, one per edge biome, with textures in map space so land runs across seams. */
+:root{
+  --paper:#efe7d4; --paper2:#e6dcc4; --card:#f8f3e7; --ink:#27221a; --muted:#6a5e45; --rule:#cdbd96; --gold:#8a6516; --flag:#8f3227;
+  --sea-ground:#dfe7e6;
+  --g:#b7c95b; --f:#3e6a4b; --m:#a4abb7; --w:#5f99c7; --d:#e2a64f;
+  --display:Cinzel,Georgia,serif; --head:'IM Fell English',Georgia,serif; --sc:'IM Fell English SC',Georgia,serif; --body:Georgia,'Times New Roman',serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --paper:#1f1b15; --paper2:#2a241c; --card:#2c261e; --ink:#eadfc8; --muted:#ab9b80; --rule:#54493a; --gold:#d9a846; --flag:#e3897b;
+  --sea-ground:#1d2628; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --paper:#1f1b15; --paper2:#2a241c; --card:#2c261e; --ink:#eadfc8; --muted:#ab9b80; --rule:#54493a; --gold:#d9a846; --flag:#e3897b;
+  --sea-ground:#1d2628; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:14.5px/1.45 var(--body);font-variant-numeric:lining-nums tabular-nums}
+.wrap{max-width:1320px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 28px}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{font-family:var(--display);font-weight:700;font-size:26px;letter-spacing:.08em;margin:0}
+.sub{color:var(--muted);font-size:13.5px}
+h2{font-family:var(--sc);font-weight:400;font-size:14px;letter-spacing:.07em;color:var(--muted);margin:0 0 .35rem}
+button,input,select{font:inherit;color:var(--ink)}
+button{font-size:13px;background:var(--card);border:1px solid var(--rule);border-radius:5px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button.primary{border-color:var(--gold);color:var(--gold);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+input[type=text],select{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:4px 7px;min-width:0}
+.game{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.boardbox{background:#e9dcb8;border:1px solid var(--rule);border-radius:6px;min-width:0;position:relative}
+#board{display:block;width:100%;height:min(74vh,760px);touch-action:manipulation}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.box{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:10px 12px}
+.turn{font-family:var(--head);font-size:17px}
+.turn b{font-family:var(--display);letter-spacing:.04em}
+.row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.rt{padding:2px;border-radius:5px;background:var(--paper2);border:1px solid var(--rule);aspect-ratio:1}
+.rt svg{display:block;width:100%;height:100%}
+.rt.sel{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.rt{position:relative}
+.rt.dead::after{content:"";position:absolute;inset:0;border-radius:5px;background:repeating-linear-gradient(45deg,transparent 0 6px,color-mix(in srgb,var(--ink) 40%,transparent) 6px 7.5px);pointer-events:none}
+.hint{font-size:12.5px;color:var(--muted);margin:.4rem 0 0;min-height:1.2em}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td{padding:3px 4px;border-bottom:1px solid var(--rule)}
+td.r{text-align:right;font-weight:600}
+tr.cur td{background:var(--paper2)}
+.com{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.com div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;border-bottom:1px solid var(--rule);padding-bottom:5px}
+.com b{font-family:var(--head);font-size:14.5px;font-weight:400}
+.com .pts{font-weight:600}
+.com .by{color:var(--gold);font-size:12px}
+.log{font-size:12.5px;color:var(--muted);max-height:9em;overflow:auto;margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
+.legend{font-size:13px;display:flex;flex-direction:column;gap:4px}
+.legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;border:1px solid var(--muted)}
+.namer{display:flex;gap:6px;margin-top:6px}
+.namer input{flex:1}
+.setup{max-width:520px;margin:6vh auto;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:20px 22px}
+.setup h2{font-family:var(--display);color:var(--ink);font-size:20px;letter-spacing:.06em}
+.setup p{margin:.3rem 0 .9rem}
+.setup label{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:6px 0}
+.names{display:flex;flex-direction:column;gap:5px;margin:6px 0 12px}
+.end{font-family:var(--head);font-size:16px}
+.linkish{border:0;background:none;padding:0;color:var(--gold);text-decoration:underline;font-size:12.5px}
+.warnline{margin-top:6px;font-size:12.5px;border-left:3px solid var(--flag);padding:4px 8px;background:var(--paper2)}
+/* board styling */
+.slot{fill:var(--card);fill-opacity:.35;stroke:var(--gold);stroke-width:.03;stroke-dasharray:.07 .05;cursor:pointer}
+.slot:hover{fill-opacity:.7}
+.slot.ghost{fill:#000;fill-opacity:0;stroke:none}
+.slot.ghost:hover{fill:var(--card);fill-opacity:.25}
+.edgeline{stroke:#3a2e1f;stroke-opacity:.18;stroke-width:.01;fill:none;pointer-events:none}
+.coast{stroke:#2b2418;stroke-opacity:.55;stroke-width:.022;stroke-linecap:round;fill:none;pointer-events:none}
+.centre{stroke:#2b2418;stroke-opacity:.45;stroke-width:.008;pointer-events:none}
+.pending{stroke:var(--gold);stroke-width:.05;fill:none;pointer-events:none}
+.label{font-family:'IM Fell English SC','IM Fell English',Georgia,serif;fill:#3a2e1f;paint-order:stroke;stroke:#efe4c6;stroke-opacity:.8;stroke-width:.024;stroke-linejoin:round;pointer-events:none}
+.label.water{font-family:'IM Fell English',Georgia,serif;font-style:italic;fill:#264a5e}
+.label.local{font-family:'IM Fell English',Georgia,serif;font-style:italic}
+.seal{pointer-events:none}
+.seal text{font-family:Cinzel,Georgia,serif;font-weight:700;fill:#f6eedb}
+.seal .small{font-family:'IM Fell English',Georgia,serif;font-style:italic;font-weight:400;fill:#3a2e1f}
+.regionhit{fill:transparent;cursor:pointer}
+.chosen{stroke:var(--gold);stroke-width:.04;fill:none;pointer-events:none}
+@media (max-width:900px){.game{grid-template-columns:minmax(0,1fr)}#board{height:58vh}}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header><h1>First Land</h1><span class="sub">Zeptah's tiles on their own: lay land, finish regions, name your world. Placeholder art.</span>
+    <span style="flex:1"></span><label class="sub"><input type="checkbox" id="showEdges"> Show tile edges</label><button type="button" id="newBtn">New game</button></header>
+  <div id="setupView" hidden></div>
+  <div id="gameView" class="game" hidden>
+    <div class="boardbox"><svg id="board" role="img" aria-label="The map"></svg></div>
+    <aside class="side">
+      <div class="box"><div class="turn" id="turn"></div>
+        <h2 style="margin-top:8px">The open row</h2><div class="row" id="row"></div>
+        <p class="hint" id="hint"></p>
+        <div class="acts" id="acts"></div></div>
+      <div class="box"><h2>Scores</h2><table id="scores"></table><p class="hint" id="progress"></p></div>
+      <div class="box"><h2>Commissions</h2><div class="com" id="coms"></div></div>
+      <div class="box"><h2>The legend</h2><div class="legend" id="legend"></div><div id="namer"></div>
+        <p class="hint">Count a region’s round emblems to know its size, or tap it. Finished regions can be named.</p></div>
+      <div class="box"><h2>The chronicle</h2><ol class="log" id="log" reversed></ol></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function(){
+/* ---------- the tiles: Zeptah's 225-tile bag ---------- */
+const BIOMES=['G','F','M','W','D'];
+const BNAME={G:'meadow',F:'forest',M:'mountain',W:'sea',D:'desert'};
+const COL={G:'var(--g)',F:'var(--f)',M:'var(--m)',W:'var(--w)',D:'var(--d)'};
+function buildBag(){const bag=[];
+  for(const b of BIOMES)for(let k=0;k<15;k++)bag.push({edges:[b,b,b],centre:b});
+  for(const a of BIOMES)for(const b of BIOMES)if(a!==b)for(let k=0;k<6;k++)bag.push({edges:[a,a,b],centre:a});
+  for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)for(let k=j+1;k<5;k++){const t=[BIOMES[i],BIOMES[j],BIOMES[k]];
+    for(let c=0;c<3;c++){const order=c%2?[t[0],t[2],t[1]]:[t[0],t[1],t[2]];bag.push({edges:order,centre:t[c]});}} /* both mirror orders */
+  return bag;}
+/* a seeded shuffle: the same seed lays out the same bag on every phone, so a game can travel as seed + moves */
+function mulberry32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+let RAND=Math.random;
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(RAND()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+/* ---------- triangle geometry (Zeptah's grid) ---------- */
+const HY=Math.sqrt(3)/2;
+const K=(x,y)=>x+','+y;
+const isUp=(x,y)=>((x+y)%2+2)%2===0;
+function nbrs(x,y){return [[x-1,y],[x+1,y],isUp(x,y)?[x,y-1]:[x,y+1]];}
+function rawPts(x,y){const b=x/2;if(isUp(x,y))return [[b,-y*HY],[b+1,-y*HY],[b+.5,-(y+1)*HY]];return [[b+.5,-y*HY],[b,-(y+1)*HY],[b+1,-(y+1)*HY]];}
+const PK=p=>Math.round(p[0]*1000)+':'+Math.round(p[1]*1000);
+const geoCache={};
+function geo(x,y){const k=K(x,y);if(geoCache[k])return geoCache[k];
+  let p=rawPts(x,y);const cr=(p[1][0]-p[0][0])*(p[2][1]-p[0][1])-(p[1][1]-p[0][1])*(p[2][0]-p[0][0]);if(cr<0)p=[p[0],p[2],p[1]]; /* clockwise on screen */
+  const c=[(p[0][0]+p[1][0]+p[2][0])/3,(p[0][1]+p[1][1]+p[2][1])/3];
+  const edgeN=[0,1,2].map(i=>{const a=PK(p[i]),b=PK(p[(i+1)%3]);for(const [nx,ny] of nbrs(x,y)){const q=rawPts(nx,ny).map(PK);if(q.includes(a)&&q.includes(b))return [nx,ny];}return null;});
+  return geoCache[k]={p,c,edgeN};}
+function edgeIndexToward(x,y,nx,ny){const g=geo(x,y);for(let i=0;i<3;i++){const n=g.edgeN[i];if(n&&n[0]===nx&&n[1]===ny)return i;}return -1;}
+
+/* ---------- state ---------- */
+let G=null, UI={sel:null,pending:null,hover:null,region:null};
+const LENGTHS={short:48,standard:72,grand:120};
+const SOLO_MARK={short:15,standard:25,grand:45}; /* placeholders after the switch to counting emblems; Jamie's next game sets them */
+const MIN_REGION=2;
+const HINT_TURNS=3; /* Jamie: the dashed spaces show for each player's first three turns, then you find the fit yourself */
+const COMMISSIONS=[
+  {id:'sea',name:'Inland Sea',text:'A finished sea with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='W'&&r.size>=4)},
+  {id:'range',name:'The Long Range',text:'A finished mountain range with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='M'&&r.size>=4)},
+  {id:'wood',name:'The Deep Wood',text:'A finished forest with 5+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='F'&&r.size>=5)},
+  {id:'erg',name:'The Great Erg',text:'A finished desert with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='D'&&r.size>=4)},
+  {id:'bread',name:'The Breadbasket',text:'A finished meadow with 6+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='G'&&r.size>=6)},
+  {id:'oasis',name:'Oasis',text:'A finished meadow region touching only desert',pts:3,test:R=>R.some(r=>r.done&&r.b==='G'&&r.touch.size===1&&r.touch.has('D'))},
+  {id:'cross',name:'Crossroads',text:'A corner whose six tiles show all five biomes at their centres',pts:3,test:()=>crossroads()},
+  {id:'isle',name:'The Lonely Isle',text:'A finished region with exactly one emblem',pts:2,test:R=>R.some(r=>r.done&&r.size===1)},
+];
+
+function newGame(names,length,seed,silent){
+  seed=seed==null?Math.floor(Math.random()*2147483647):seed;RAND=mulberry32(seed);
+  const bag=shuffle(buildBag());const first=bag.pop();
+  G={seed,moves:[],players:names.map(n=>({name:n,score:0})),cur:0,bag,row:[],grid:{},laid:0,limit:LENGTHS[length],length,
+     coms:shuffle(COMMISSIONS.map(c=>c.id)).slice(0,3).map(id=>({id,by:null})),scored:{},flash:[],names:{},log:[],over:false};
+  G.grid['0,0']={edges:first.edges.slice(),centre:first.centre,by:null};
+  refill();say('The first land is laid: '+describe(first)+'.');
+  ensurePlayable();if(!silent){UI={sel:null,pending:null,hover:null,region:null};if(names.length>1){setMe(0);writeHash();}save();show();}}
+function describe(t){const s=new Set(t.edges);return s.size===1?'all '+BNAME[t.centre]:[...s].map(b=>BNAME[b]).join(' and ');}
+function refill(){while(G.row.length<6&&G.bag.length)G.row.push(G.bag.pop());}
+function say(t){G.log.push(t);if(G.log.length>60)G.log.shift();}
+
+/* ---------- placement ---------- */
+function openCells(){const out={};for(const k in G.grid){const [x,y]=k.split(',').map(Number);for(const [nx,ny] of nbrs(x,y)){const nk=K(nx,ny);if(!G.grid[nk])out[nk]=[nx,ny];}}return Object.values(out);}
+function fits(t,x,y){const g=geo(x,y);const need=g.edgeN.map(n=>{if(!n)return null;const c=G.grid[K(n[0],n[1])];if(!c)return null;return c.edges[edgeIndexToward(n[0],n[1],x,y)];});
+  const rots=[];for(let r=0;r<3;r++){let ok=true;for(let i=0;i<3;i++){if(need[i]&&need[i]!==t.edges[(i+r)%3]){ok=false;break;}}if(ok)rots.push(r);}return rots;}
+function slotsFor(t){return openCells().map(([x,y])=>({x,y,rots:fits(t,x,y)})).filter(s=>s.rots.length);}
+function playable(){return G.row.some(t=>slotsFor(t).length);}
+function ensurePlayable(){let guard=0;while(!G.over&&G.row.length&&!playable()&&guard++<40){say('No tile in the row fits anywhere: the row is swept away.');G.row=[];refill();}
+  if(!G.row.length)endGame('The bag is empty.');}
+
+/* ---------- regions ---------- */
+function regions(){
+  const parent={};const find=a=>{while(parent[a]!==a){parent[a]=parent[parent[a]];a=parent[a];}return a;};const uni=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
+  for(const k in G.grid)for(let i=0;i<3;i++)parent[k+'|'+i]=k+'|'+i;
+  for(const k in G.grid){const c=G.grid[k];const [x,y]=k.split(',').map(Number);const g=geo(x,y);
+    for(let i=0;i<3;i++){for(let j=i+1;j<3;j++)if(c.edges[i]===c.edges[j])uni(k+'|'+i,k+'|'+j);
+      const n=g.edgeN[i];if(n){const nk=K(n[0],n[1]);if(G.grid[nk]){uni(k+'|'+i,nk+'|'+edgeIndexToward(n[0],n[1],x,y));}}}}
+  const by={};
+  for(const s in parent){const r=find(s);(by[r]=by[r]||[]).push(s);}
+  return Object.values(by).map(secs=>{secs.sort();const [k0,i0]=secs[0].split('|');const b=G.grid[k0].edges[+i0];const cells=new Set();let done=true,openN=0,bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;const touch=new Set();let cx=0,cy=0;
+    for(const s of secs){const [k,i]=s.split('|');cells.add(k);const [x,y]=k.split(',').map(Number);const g=geo(x,y);const n=g.edgeN[+i];if(!n||!G.grid[K(n[0],n[1])]){done=false;openN++;}
+      const c=G.grid[k];for(let j=0;j<3;j++)if(c.edges[j]!==b)touch.add(c.edges[j]);
+      const p=g.p,a=p[+i],bb=p[(+i+1)%3];cx+=(a[0]+bb[0]+g.c[0])/3;cy+=(a[1]+bb[1]+g.c[1])/3;for(const q of [a,bb,g.c]){bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1]);}}
+    const size=[...cells].filter(k=>G.grid[k].centre===b).length; /* Jamie: a tile counts only where its main biome is the region's: count the emblems */
+    return {key:secs[0],secs,b,size,cells,done,openN,area:secs.length/3,w:bx1-bx0,h:by1-by0,touch,cx:cx/secs.length,cy:cy/secs.length};});
+}
+function crossroads(){const nodes={};for(const k in G.grid){const [x,y]=k.split(',').map(Number);for(const p of geo(x,y).p){const pk=PK(p);(nodes[pk]=nodes[pk]||[]).push(G.grid[k].centre);}}
+  return Object.values(nodes).some(cs=>cs.length===6&&new Set(cs).size===5);}
+
+/* ---------- a turn ---------- */
+function applyMove(i,x,y,r){const t=G.row[i];if(!t||G.grid[K(x,y)]||!fits(t,x,y).includes(r)||!openCells().some(c=>c[0]===x&&c[1]===y))return false;
+  G.grid[K(x,y)]={edges:[0,1,2].map(i=>t.edges[(i+r)%3]),centre:t.centre,by:G.cur};
+  G.row.splice(i,1);G.laid++;G.moves.push([i,x,y,r]);G.flash=[];const who=G.players[G.cur];
+  const R=regions();const key=K(x,y);const gained=[];
+  for(const r2 of R){if(!r2.done||G.scored[r2.key]!=null)continue;if(!r2.cells.has(key)){G.scored[r2.key]=0;continue;}
+    const pts=r2.size>=MIN_REGION?r2.size:0;G.scored[r2.key]=pts;G.flash.push({key:r2.key,pts,size:r2.size});if(pts){who.score+=pts;gained.push('a '+BNAME[r2.b]+' region of '+r2.size+' emblems (+'+pts+')');}
+    else gained.push('a '+BNAME[r2.b]+' region with '+r2.size+(r2.size===1?' emblem':' emblems')+' (scores nothing)');}
+  say(who.name+(who.name==='You'?' lay ':' lays ')+describe(t)+(gained.length?' and finishes '+gained.join(', '):'')+'.');
+  for(const c of G.coms){if(c.by!=null)continue;const def=COMMISSIONS.find(d=>d.id===c.id);if(def.test(R)){c.by=G.cur;who.score+=def.pts;say(who.name+(who.name==='You'?' fulfil ':' fulfils ')+def.name+' (+'+def.pts+').');}}
+  refill();
+  if(G.laid>=G.limit){endGame('The map is drawn: '+G.limit+' tiles laid.');}
+  else{G.cur=(G.cur+1)%G.players.length;ensurePlayable();}
+  return true;}
+function lay(){const P=UI.pending;if(!P)return;const mover=G.cur;if(!applyMove(UI.sel,P.x,P.y,P.rots[P.ri]))return;
+  UI.sel=null;UI.pending=null;UI.hover=null;if(G.players.length>1){UI.sent=false;UI.justMoved=mover;writeHash();}
+  if(G.daily)lsSet('firstland.daily.'+G.daily,packMoves(G.moves));save();show();}
+
+function endGame(why){G.over=true;say(why);const best=Math.max(...G.players.map(p=>p.score));
+  if(G.players.length===1){const m=SOLO_MARK[G.length];say(G.players[0].score>=m?'A cartographer’s map: '+G.players[0].score+' points beats the mark of '+m+'.':'Final score '+G.players[0].score+'. The mark for a '+G.length+' game is '+m+'.');}
+  else say('The winner: '+G.players.filter(p=>p.score===best).map(p=>p.name).join(' and ')+' with '+best+' points.');}
+
+/* ---------- the game travels as a link: seed + length + names + moves ---------- */
+const LCODE={short:'s',standard:'d',grand:'g'},LFROM={s:'short',d:'standard',g:'grand'};
+const encName=n=>encodeURIComponent(n).replace(/\./g,'%2E').replace(/~/g,'%7E');
+function packMoves(ms){return ms.map(([i,x,y,r])=>(i*3+r).toString(36)+(x+640).toString(36).padStart(2,'0')+(y+640).toString(36).padStart(2,'0')).join('');}
+function encode(){return '1.'+G.seed.toString(36)+'.'+LCODE[G.length]+'.'+G.players.map(p=>encName(p.name)).join('~')+'.'+packMoves(G.moves);}
+function decode(code){const f=String(code).split('.');if(f[0]!=='1'||f.length!==5)return null;
+  const seed=parseInt(f[1],36),length=LFROM[f[2]],names=f[3].split('~').map(x=>{try{return decodeURIComponent(x);}catch(e){return '?';}});
+  const m=f[4];if(!Number.isFinite(seed)||!length||!names.length||names.length>4||m.length%5)return null;
+  const moves=[];for(let k=0;k<m.length;k+=5){const d=parseInt(m[k],36),x=parseInt(m.slice(k+1,k+3),36)-640,y=parseInt(m.slice(k+3,k+5),36)-640;if(![d,x,y].every(Number.isFinite))return null;moves.push([Math.floor(d/3),x,y,d%3]);}
+  return {seed,length,names,moves,packed:m};}
+function replay(code){const d=decode(code);if(!d)return 'This link is damaged: the game in it can’t be read.';
+  newGame(d.names,d.length,d.seed,true);
+  for(let k=0;k<d.moves.length;k++){const [i,x,y,r]=d.moves[k];if(G.over||!applyMove(i,x,y,r))return 'This link is damaged at move '+(k+1)+'. The map shows the game up to there.';}
+  try{const n=JSON.parse(localStorage.getItem('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
+  return null;}
+function linkUrl(){return location.href.split('#')[0]+'#g='+encode();}
+function writeHash(){try{history.replaceState(null,'','#g='+encode());}catch(e){location.hash='g='+encode();}noteSeen(true);}
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function getMe(){if(!G||G.players.length<2)return 0;const v=lsGet('firstland.me.'+G.seed);return v==null?null:+v;}
+function setMe(i){lsSet('firstland.me.'+G.seed,String(i));}
+function noteSeen(force){const prev=lsGet('firstland.seen.'+G.seed)||'';const now=packMoves(G.moves);if(force||now.startsWith(prev))lsSet('firstland.seen.'+G.seed,now);}
+function freshness(){const prev=lsGet('firstland.seen.'+G.seed)||'';const now=packMoves(G.moves);
+  if(prev.length>now.length&&prev.startsWith(now))return 'old';if(prev&&!now.startsWith(prev)&&!prev.startsWith(now))return 'fork';return 'ok';}
+async function sendMove(){const next=G.players[G.cur].name,me=G.players[UI.justMoved!=null?UI.justMoved:getMe()]?.name||'I';
+  const text=G.over?'Our First Land map is finished. See the final scores:':me+' laid a tile on our First Land map. Your turn, '+next+'.';
+  const url=linkUrl();UI.sent=true;
+  if(navigator.share){try{await navigator.share({title:'First Land',text,url});show();return;}catch(e){if(e&&e.name==='AbortError'){UI.sent=false;show();return;}}}
+  try{await navigator.clipboard.writeText(text+' '+url);UI.copied=true;}catch(e){UI.copied=false;UI.showLink=true;}
+  show();}
+
+/* ---------- the daily map: everyone gets the same tiles each day (seed from the date, no server) ---------- */
+const DAILY_LENGTH='short';
+const pad2=n=>String(n).padStart(2,'0');
+function todayKey(){const d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());}
+function dailySeed(key){let h=2166136261;const str='first-land:'+key;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0)%2147483647;}
+function dayLabel(key){const [y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{day:'numeric',month:'short'});}
+function unpackMoves(m){const out=[];for(let k=0;k+5<=m.length;k+=5){const d=parseInt(m[k],36);out.push([Math.floor(d/3),parseInt(m.slice(k+1,k+3),36)-640,parseInt(m.slice(k+3,k+5),36)-640,d%3]);}return out;}
+function startDaily(){const key=todayKey();newGame(['You'],DAILY_LENGTH,dailySeed(key),true);G.daily=key;
+  const saved=lsGet('firstland.daily.'+key)||'';for(const [i,x,y,r] of unpackMoves(saved)){if(G.over||!applyMove(i,x,y,r))break;}
+  try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
+  UI={sel:null,pending:null,hover:null,region:null};try{history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}save();show();}
+const EMOJI={G:'🌾',F:'🌲',M:'⛰️',W:'🌊',D:'🏜️'};
+async function shareDaily(){const R=regions().filter(r=>r.done&&(G.scored[r.key]||0)>0).sort((a,b)=>b.size-a.size).slice(0,6);
+  const names=R.filter(r=>G.names[r.key]).slice(0,2).map(r=>G.names[r.key]);
+  const text='First Land · '+dayLabel(G.daily)+' · '+G.players[0].score+' points'+(R.length?'\n'+R.map(r=>EMOJI[r.b]+r.size).join(' '):'')+(names.length?'\n'+names.join(', '):'');
+  const url=location.href.split('#')[0];
+  if(navigator.share){try{await navigator.share({title:'First Land',text,url});UI.shared=true;show();return;}catch(e){if(e&&e.name==='AbortError')return;}}
+  try{await navigator.clipboard.writeText(text+'\n'+url);UI.copied=true;}catch(e){UI.showLink=true;UI.shareText=text+' '+url;}UI.shared=true;show();}
+
+/* ---------- drawing ---------- */
+const SVGNS='http://www.w3.org/2000/svg';
+/* The art: Jamie's tile structure (2026-11-29 sketches) in a painterly ink-map style ("a mix of one and two").
+   Main biome fills the tile; each other edge is a band of free depth meeting its neighbour on the corner's diagonal; one
+   colour per biome. Washes are painted under one map-wide filter (so seams stay invisible); ink marks sit on top, kept off
+   the edges; a landmark sits where two biomes meet inside a tile. */
+const WASH={G:'#c4cd7e',F:'#6f9670',M:'#bcb5a4',W:'#93bccd',D:'#e5c27f'};
+const INK='#3a2e1f';
+let TEX=null;
+function texture(){if(TEX)return TEX;try{const N=256,cv=document.createElement('canvas');cv.width=cv.height=N;const cx=cv.getContext('2d');const im=cx.createImageData(N,N);
+  const waves=[];let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  for(let k=0;k<9;k++)waves.push([1+Math.floor(rnd()*4),1+Math.floor(rnd()*4)-2,rnd()*6.283,.5+rnd()]);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let v=0;for(const [kx,ky,ph,a] of waves)v+=a*Math.sin(6.2832*(kx*x+ky*y)/N+ph);
+    const bloom=.9+.06*Math.tanh(v/2.2),grain=.93+.07*rnd();const g=Math.round(255*bloom*grain);const i=(y*N+x)*4;im.data[i]=g;im.data[i+1]=g;im.data[i+2]=Math.min(255,g+4);im.data[i+3]=255;}
+  cx.putImageData(im,0,0);TEX=cv.toDataURL('image/png');}catch(e){TEX='';}return TEX;}
+function defs(){const t=texture();return t?'<defs><pattern id="paper" patternUnits="userSpaceOnUse" width="1.6" height="1.6"><image href="'+t+'" width="1.6" height="1.6" preserveAspectRatio="none"/></pattern></defs>':'';}
+function hash(a,b,k){let h=Math.imul(Math.round(a*1000)|0,73856093)^Math.imul(Math.round(b*1000)|0,19349663)^Math.imul(k+1,83492791);h=Math.imul(h^(h>>>13),0x5bd1e995);h^=h>>>15;return (h>>>0)/4294967296;}
+function lerp(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+const f3=n=>(+n).toFixed(3);
+const g_=(x,y,s,rot,body)=>'<g transform="translate('+f3(x)+' '+f3(y)+')'+(rot?' rotate('+f3(rot)+')':'')+' scale('+f3(s)+')">'+body+'</g>';
+const st='fill="none" stroke="'+INK+'" stroke-linecap="round" stroke-linejoin="round"';
+/* marks, drawn in a unit box and scaled */
+const MARK={
+  pine:h=>'<path d="M0 -1L.42 -.1H.2L.55 .55H-.55L-.2 -.1H-.42Z" fill="#3f6a47" stroke="'+INK+'" stroke-width=".09" stroke-linejoin="round"/><path d="M0 .55V.85" '+st+' stroke-width=".11"/>',
+  broad:h=>'<path d="M0 .85V.2" '+st+' stroke-width=".11"/><path d="M-.55 -.05C-.75 -.6 -.2 -1 .05 -.85C.45 -1 .8 -.5 .55 -.1C.5 .25 -.4 .3 -.55 -.05Z" fill="#557f55" stroke="'+INK+'" stroke-width=".09"/>',
+  hill:h=>'<path d="M-1 .4C-.6 .3 -.35 -.55 0 -.6C.3 -.55 .6 .25 1 .4" fill="#cfc8b6" stroke="'+INK+'" stroke-width=".07"/><path d="M.12 -.45L.3 .3M.3 -.25L.5 .32M.48 -.02L.66 .34" '+st+' stroke-width=".05"/>',
+  peak:h=>'<path d="M-1 .45C-.6 .3 -.3 -.9 0 -1C.3 -.9 .6 .3 1 .45" fill="#cbc4b2" stroke="'+INK+'" stroke-width=".07"/><path d="M-.25 -.62C-.12 -.8 -.06 -.95 0 -1C.08 -.95 .14 -.82 .26 -.6L.1 -.5L0 -.62L-.1 -.48Z" fill="#fbf8ef" stroke="'+INK+'" stroke-width=".04"/><path d="M.15 -.35L.32 .3M.35 -.1L.52 .35" '+st+' stroke-width=".05"/>',
+  tuft:h=>'<path d="M-.5 .3L-.6 -.3M0 .3V-.5M.5 .3L.6 -.25" '+st+' stroke-width=".14"/>',
+  dot:h=>'<circle r=".5" fill="'+INK+'" fill-opacity=".45"/>',
+  dune:h=>'<path d="M-1 .25C-.5 -.35 .3 -.35 1 .25" '+st+' stroke-width=".08" stroke-opacity=".7"/><path d="M-.4 .3C-.1 .05 .25 .05 .5 .3" '+st+' stroke-width=".06" stroke-opacity=".5"/>',
+  wave:h=>'<path d="M-1 0C-.75 -.3 -.5 -.3 -.25 0S.25 .3 .5 0" fill="none" stroke="#2f5266" stroke-width=".09" stroke-linecap="round"/>',
+  sheep:h=>'<path d="M-.6 .1C-.8 -.3 -.3 -.55 0 -.4C.3 -.6 .75 -.3 .55 .1C.6 .4 -.5 .45 -.6 .1Z" fill="#fbf8ef" stroke="'+INK+'" stroke-width=".08"/><ellipse cx=".62" cy="-.18" rx=".2" ry=".16" fill="'+INK+'"/><path d="M-.3 .3V.6M.25 .3V.6" '+st+' stroke-width=".1"/>',
+  cow:h=>'<path d="M-.75 -.3H.55V.25H-.75Z" fill="#fbf8ef" stroke="'+INK+'" stroke-width=".08"/><path d="M-.45 -.3C-.4 -.1 -.2 -.05 -.1 -.3M.15 .25C.2 .05 .4 .05 .45 .25" fill="'+INK+'"/><path d="M.55 -.3L.85 -.45V-.05H.55" fill="#fbf8ef" stroke="'+INK+'" stroke-width=".07"/><path d="M-.6 .25V.6M.4 .25V.6" '+st+' stroke-width=".1"/>',
+  barn:h=>'<path d="M-1.3 -.5H-.1V.5H-1.3Z" fill="#e8cc6a" stroke="'+INK+'" stroke-width=".06"/><path d="M-1.3 -.2H-.1M-1.3 .1H-.1" '+st+' stroke-width=".04" stroke-opacity=".6"/><path d="M.1 .5V-.2L.55 -.6L1 -.2V.5Z" fill="#b8473a" stroke="'+INK+'" stroke-width=".07"/><path d="M.42 .5V.15H.68V.5" '+st+' stroke-width=".05"/>',
+  hay:h=>'<path d="M-.5 .4C-.5 -.3 .5 -.3 .5 .4Z" fill="#e3c45c" stroke="'+INK+'" stroke-width=".08"/>',
+  hut:h=>'<path d="M-.5 .45V-.05H.5V.45Z" fill="#a8784a" stroke="'+INK+'" stroke-width=".07"/><path d="M-.7 -.05L0 -.6L.7 -.05Z" fill="#6d4a2a" stroke="'+INK+'" stroke-width=".07"/>',
+  logs:h=>'<path d="M-.6 .3H.6M-.5 0H.5M-.35 -.3H.35" '+st+' stroke-width=".22" stroke="#7a5230"/><circle cx=".6" cy=".3" r=".1" fill="#d8b98a" stroke="'+INK+'" stroke-width=".04"/>',
+  mine:h=>'<path d="M-1 .45C-.6 .3 -.3 -.6 0 -.65C.3 -.6 .6 .3 1 .45" fill="#cbc4b2" stroke="'+INK+'" stroke-width=".07"/><path d="M-.3 .45V.05C-.3 -.2 .3 -.2 .3 .05V.45Z" fill="#2c241b"/><path d="M-.36 .45V0H.36V.45M-.4 0H.4" fill="none" stroke="#7a5230" stroke-width=".09"/>',
+  ship:h=>'<path d="M-.8 .2H.8L.55 .5H-.55Z" fill="#7a5230" stroke="'+INK+'" stroke-width=".07"/><path d="M0 .2V-.9" '+st+' stroke-width=".07"/><path d="M.05 -.85C.55 -.6 .6 -.2 .05 0Z" fill="#c8483a" stroke="'+INK+'" stroke-width=".05"/><path d="M-.05 -.6C-.45 -.4 -.45 -.1 -.05 0Z" fill="#e9dcc0" stroke="'+INK+'" stroke-width=".05"/>',
+  fish:h=>'<path d="M-.6 0C-.2 -.4 .3 -.3 .45 0C.3 .3 -.2 .4 -.6 0ZM.45 0L.75 -.25V.25Z" fill="#5d86a0" stroke="'+INK+'" stroke-width=".06"/>',
+  serpent:h=>'<path d="M-1 .2C-.8 -.3 -.6 -.3 -.45 .2M-.2 .2C0 -.4 .2 -.4 .35 .2M.6 .2C.7 -.5 1 -.5 1 -.2" fill="none" stroke="#2f5266" stroke-width=".14" stroke-linecap="round"/><circle cx=".97" cy="-.25" r=".05" fill="'+INK+'"/>',
+  palm:h=>'<path d="M0 .7C.05 .2 -.05 -.3 .1 -.6" '+st+' stroke-width=".1" stroke="#7a5230"/><path d="M.1 -.6C-.3 -.8 -.6 -.6 -.7 -.4M.1 -.6C.4 -.85 .7 -.7 .8 -.45M.1 -.6C.05 -.9 -.2 -1 -.35 -.95M.1 -.6C.35 -.95 .55 -.95 .6 -.9" fill="none" stroke="#3f6a47" stroke-width=".12" stroke-linecap="round"/>',
+  cactus:h=>'<path d="M0 .6V-.6M0 .05H-.35V-.35M0 .25H.35V-.15" fill="none" stroke="#557f55" stroke-width=".22" stroke-linecap="round"/><path d="M0 .6V-.6M0 .05H-.35V-.35M0 .25H.35V-.15" fill="none" stroke="'+INK+'" stroke-width=".04" stroke-opacity=".6"/>',
+  incense:h=>'<path d="M0 .6V-.1M0 0L-.35 -.35M0 -.1L.3 -.45" '+st+' stroke-width=".09"/><circle cx="-.4" cy="-.45" r=".18" fill="#9ba06a" stroke="'+INK+'" stroke-width=".05"/><circle cx=".35" cy="-.55" r=".2" fill="#9ba06a" stroke="'+INK+'" stroke-width=".05"/><path d="M.15 -.8C.05 -1 .25 -1.1 .15 -1.3" fill="none" stroke="'+INK+'" stroke-width=".04" stroke-opacity=".5"/>',
+};
+/* landmarks where two biomes meet, keyed by the pair in BIOMES order */
+const PAIR=(a,b)=>[a,b].sort().join('');
+const LANDMARK={
+  FW:{name:'dock',draw:(dir)=>'<g transform="rotate('+f3(dir)+')"><path d="M-.15 -.2H1.1V.2H-.15Z" fill="#a8784a" stroke="'+INK+'" stroke-width=".07"/><path d="M.15 -.2V.2M.45 -.2V.2M.75 -.2V.2" '+st+' stroke-width=".04"/><path d="M.3 -.35V-.2M.3 .2V.35M.9 -.35V-.2M.9 .2V.35" '+st+' stroke-width=".07"/><path d="M.7 .45H1.25L1.12 .68H.82Z" fill="#7a5230" stroke="'+INK+'" stroke-width=".05"/></g>'},
+  GW:{name:'beach',line:'#efdca4',draw:()=>MARK.hut()},
+  MW:{name:'cliffs',teeth:true,draw:()=>'<path d="M-.15 .5V-.5H.15V.5Z" fill="#fbf8ef" stroke="'+INK+'" stroke-width=".07"/><path d="M-.15 -.15H.15M-.15 .15H.15" stroke="#c8483a" stroke-width=".1"/><path d="M-.22 -.5L0 -.8L.22 -.5Z" fill="#c8483a" stroke="'+INK+'" stroke-width=".06"/>'},
+  DW:{name:'saltpans',draw:()=>'<path d="M-.8 -.3H-.1V.1H-.8ZM.05 -.3H.75V.1H.05ZM-.4 .2H.35V.55H-.4Z" fill="#f6f3ec" stroke="'+INK+'" stroke-width=".06"/>'},
+  FG:{name:'hedgerow',bushes:true,draw:()=>MARK.hut()},
+  FM:{name:'mine',draw:()=>MARK.mine()},
+  GM:{name:'wall',wall:true,draw:()=>MARK.hut()},
+  DM:{name:'mesa',draw:()=>'<path d="M-1 .5L-.72 -.25C-.7 -.4 -.6 -.45 -.5 -.45H.5C.6 -.45 .7 -.4 .72 -.25L1 .5Z" fill="#d89a5e" stroke="'+INK+'" stroke-width=".07"/><path d="M.35 -.45L.55 .5H1L.72 -.25C.7 -.4 .6 -.45 .5 -.45Z" fill="#b97a45"/><path d="M-.6 -.1V.4M-.25 -.2V.45M.1 -.15V.4" '+st+' stroke-width=".04" stroke-opacity=".55"/>'},
+  DG:{name:'well',draw:()=>'<ellipse cx="0" cy=".35" rx=".45" ry=".18" fill="#93bccd" stroke="'+INK+'" stroke-width=".07"/><path d="M-.4 .3V-.25M.4 .3V-.25" '+st+' stroke-width=".08"/><path d="M-.6 -.2L0 -.6L.6 -.2Z" fill="#c8483a" stroke="'+INK+'" stroke-width=".06"/>'},
+  DF:{name:'acacia',draw:()=>'<path d="M0 .6V0M0 .1L-.35 -.2M0 0L.3 -.25" '+st+' stroke-width=".09"/><path d="M-.85 -.25C-.6 -.55 .6 -.55 .85 -.25Z" fill="#6f8f56" stroke="'+INK+'" stroke-width=".07"/>'},
+};
+const SPECIAL={G:['sheep','sheep','cow','barn','hay'],F:['hut','logs'],M:['peak','mine','peak'],W:['ship','fish','ship','serpent'],D:['palm','cactus','incense','palm']};
+const SPECIAL_P={G:.75,F:.3,M:.45,W:.35,D:.4};
+function inPoly(pt,poly){let ins=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>pt[1])!==(b[1]>pt[1])&&pt[0]<(b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0])ins=!ins;}return ins;}
+function segDist(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1];const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);}
+function tileArt(cellEdges,centre,g,seed){const p=g.p,c=g.c;const sx=c[0]+(seed||0),sy=c[1];let wash='',ink='';
+  const tri='M'+p.map(q=>f3(q[0])+' '+f3(q[1])).join('L')+'Z';
+  wash+='<path d="'+tri+'" fill="'+WASH[centre]+'" stroke="'+WASH[centre]+'" stroke-width=".016" stroke-linejoin="round"/>';
+  const depth=[0,1,2].map(i=>.34+.28*hash(sx,sy,i));
+  const bands=[];
+  for(let i=0;i<3;i++){if(cellEdges[i]===centre){bands.push(null);continue;}
+    const t=depth[i],a=lerp(p[i],c,t),b=lerp(p[(i+1)%3],c,t),pts=[];const nx=-(b[1]-a[1]),ny=b[0]-a[0],L=Math.hypot(nx,ny)||1;
+    for(let k=0;k<=8;k++){const u=k/8;const w=Math.sin(u*Math.PI)*(.035*Math.sin(u*Math.PI*3+hash(sx,sy,i+5)*6)+.025*hash(sx,sy,i+9));const q=lerp(a,b,u);pts.push([q[0]+nx/L*w,q[1]+ny/L*w]);}
+    const poly=[p[i],p[(i+1)%3]].concat(pts.slice().reverse());bands.push({i,b:cellEdges[i],pts,poly});
+    wash+='<path d="M'+poly.map(q=>f3(q[0])+' '+f3(q[1])).join('L')+'Z" fill="'+WASH[cellEdges[i]]+'" stroke="'+WASH[cellEdges[i]]+'" stroke-width=".016" stroke-linejoin="round"/>';
+    /* the ink line where two biomes meet; a coast gets water lines on the sea side */
+    const line='M'+pts.map(q=>f3(q[0])+' '+f3(q[1])).join('L');
+    const seaBand=cellEdges[i]==='W',seaCentre=centre==='W';
+    ink+='<path d="'+line+'" '+st+' stroke-width="'+(seaBand||seaCentre?'.015':'.011')+'" stroke-opacity="'+(seaBand||seaCentre?'.8':'.45')+'"/>';
+    if(seaBand||seaCentre){const sign=seaBand?1:-1;const em=lerp(p[i],p[(i+1)%3],.5);const mid=pts[4];let ox=em[0]-mid[0],oy=em[1]-mid[1];const ol=Math.hypot(ox,oy)||1;ox/=ol;oy/=ol;
+      if(!seaBand){ox=-ox;oy=-oy;}
+      for(const off of [.035,.065])ink+='<path d="M'+pts.slice(1,8).map(q=>f3(q[0]+ox*off)+' '+f3(q[1]+oy*off)).join('L')+'" fill="none" stroke="#2f5266" stroke-width=".008" stroke-opacity="'+(off<.05?.45:.25)+'" stroke-dasharray="'+(off<.05?'none':'.03 .02')+'"/>';}}
+  /* scatter each biome's marks, off the edges and off the meeting lines */
+  const placed=[];
+  const biomeAt=q=>{for(const bd of bands)if(bd&&inPoly(q,bd.poly))return bd;return null;};
+  const clear=(q,r)=>{for(let i=0;i<3;i++)if(segDist(q,p[i],p[(i+1)%3])<r+.03)return false;
+    for(const bd of bands)if(bd)for(let k=0;k<8;k++)if(segDist(q,bd.pts[k],bd.pts[k+1])<r*.8+.02)return false;
+    for(const o of placed)if(Math.hypot(q[0]-o[0],q[1]-o[1])<r+o[2])return false;return true;};
+  const add=(q,r,name,scale,rot)=>{placed.push([q[0],q[1],r]);ink+=g_(q[0],q[1],scale,rot,MARK[name](0));};
+  /* landmarks on each meeting line */
+  for(const bd of bands){if(!bd)continue;const L=LANDMARK[PAIR(bd.b,centre)];if(!L)continue;const m=bd.pts[4];
+    const em=lerp(p[bd.i],p[(bd.i+1)%3],.5);let dx=em[0]-m[0],dy=em[1]-m[1];
+    if(L.line)for(let k=1;k<8;k++){const q=bd.pts[k];const sea=bd.b==='W'?-1:1;ink+='<circle cx="'+f3(q[0]+dx*.12*sea*-1)+'" cy="'+f3(q[1]+dy*.12*sea*-1)+'" r=".012" fill="#c9a45c"/>';}
+    if(L.teeth)for(let k=1;k<8;k++){const a=bd.pts[k],b=bd.pts[k+1]||a;const land=bd.b==='W'?-1:1;ink+='<path d="M'+f3(a[0])+' '+f3(a[1])+'l'+f3(dx*.18*land)+' '+f3(dy*.18*land)+'" '+st+' stroke-width=".011" stroke-opacity=".7"/>';}
+    if(L.bushes)for(let k=1;k<8;k+=1){const q=bd.pts[k];ink+='<circle cx="'+f3(q[0])+'" cy="'+f3(q[1])+'" r=".022" fill="#4f7d4e" stroke="'+INK+'" stroke-width=".008"/>';placed.push([q[0],q[1],.03]);}
+    if(L.wall)ink+='<path d="M'+bd.pts.slice(1,8).map(q=>f3(q[0])+' '+f3(q[1])).join('L')+'" fill="none" stroke="#7d7466" stroke-width=".02" stroke-dasharray=".025 .012"/>';
+    if(hash(sx,sy,60+bd.i)<.75){/* the landmark sits on the line, pulled a little toward whichever side suits it */
+      let q=m,rot=0;if(L.name==='dock'){const toSea=bd.b==='W'?1:-1;rot=Math.atan2(dy*toSea,dx*toSea)*180/Math.PI;q=lerp(m,em,bd.b==='W'?-.08:.08);}
+      else if(L.name==='lighthouse'||L.name==='cliffs'||L.name==='beach'){q=lerp(m,em,bd.b==='W'?-.35:.35);}
+      else q=lerp(m,em,bd.b===centre?0:-.15);
+      placed.push([q[0],q[1],.1]);ink+=g_(q[0],q[1],.1,0,L.draw(rot));}}
+  /* the emblem: a seal at the centre naming the tile's main biome; it is what counts */
+  {const EM={G:'sheep',F:'pine',M:'peak',W:'ship',D:'palm'};const r0=.085;
+   ink+='<circle cx="'+f3(c[0])+'" cy="'+f3(c[1])+'" r="'+r0+'" fill="#f4ecd6" stroke="'+INK+'" stroke-width=".014"/><circle cx="'+f3(c[0])+'" cy="'+f3(c[1])+'" r="'+(r0-.016)+'" fill="'+WASH[centre]+'" stroke="'+INK+'" stroke-width=".006"/>'+g_(c[0],c[1]+.006,.05,0,MARK[EM[centre]](0));
+   placed.push([c[0],c[1],r0+.02]);}
+  /* every band shows its biome: small marks down the middle of the band (narrow bands left mountains bare) */
+  const SMALL={F:['pine',.03,.024],M:['hill',.045,.03],G:['tuft',.024,.018],D:['dot',.011,.01],W:['wave',.034,.026]};
+  for(const bd of bands){if(!bd)continue;const [nm,sc,rr]=SMALL[bd.b];
+    for(const u of [.2,.4,.6,.8]){const e=lerp(p[bd.i],p[(bd.i+1)%3],u);const q=lerp(e,bd.pts[Math.round(u*8)],.5);
+      if(!placed.some(o=>Math.hypot(q[0]-o[0],q[1]-o[1])<rr+o[2]))add(q,rr,bd.b==='F'&&hash(sx,sy,700+u*10)<.35?'broad':nm,sc);}}
+  /* the main biome's special, then the scatter */
+  for(let k=0;k<70;k++){const r1=hash(sx,sy,100+k),r2=hash(sx,sy,200+k);let u=r1,v=r2;if(u+v>1){u=1-u;v=1-v;}
+    const q=[p[0][0]+(p[1][0]-p[0][0])*u+(p[2][0]-p[0][0])*v,p[0][1]+(p[1][1]-p[0][1])*u+(p[2][1]-p[0][1])*v];
+    const bd=biomeAt(q);const b=bd?bd.b:centre;const h=hash(sx,sy,300+k);
+    if(k<6&&!placed.some(o=>o[3]===b)&&h<SPECIAL_P[b]){const set=SPECIAL[b];const nm=set[Math.floor(hash(sx,sy,400+k)*set.length)];if(clear(q,.08)){add(q,.08,nm,.09);placed[placed.length-1][3]=b;}continue;}
+    if(b==='F'){if(clear(q,.035))add(q,.035,hash(sx,sy,500+k)<.7?'pine':'broad',.045+.015*h);}
+    else if(b==='M'){if(k%2===0&&clear(q,.065))add(q,.065,h<.25?'peak':'hill',.07+.02*h);}
+    else if(b==='G'){if(k%3===0&&clear(q,.03))add(q,.03,'tuft',.03);}
+    else if(b==='D'){if(clear(q,.012))add(q,.012,'dot',.012+.006*h);if(k%9===0&&clear(q,.06))add(q,.06,'dune',.06);}
+    else if(b==='W'){if(k%4===0&&clear(q,.05))add(q,.05,'wave',.045+.015*h);}}
+  return {wash,ink};}
+function tileSVG(cellEdges,centre,g,seed){const a=tileArt(cellEdges,centre,g,seed);return a.wash+a.ink;}
+function render(){
+  const svg=$('board');const show=$('showEdges').checked;let s=defs();let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+  const grow=p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);};
+  let W='',I='',E='';
+  for(const k in G.grid){const [x,y]=k.split(',').map(Number);const g=geo(x,y);g.p.forEach(grow);const a=tileArt(G.grid[k].edges,G.grid[k].centre,g);W+=a.wash;I+=a.ink;
+    if(show)E+='<path class="edgeline" d="M'+g.p.map(q=>q.join(' ')).join('L')+'Z"/>';}
+  let T='';if(TEX)for(const k in G.grid){const [x,y]=k.split(',').map(Number);T+='<path d="M'+geo(x,y).p.map(q=>f3(q[0])+' '+f3(q[1])).join('L')+'Z" fill="url(#paper)" stroke="url(#paper)" stroke-width=".016" stroke-linejoin="round"/>';}
+  s+=W+(T?'<g style="mix-blend-mode:multiply" opacity=".85">'+T+'</g>':'')+I+E;
+  const R=regions();
+  for(const r of R){if(!r.done)continue;const nm=G.names[r.key];if(!nm)continue;const water=r.b==='W';
+    /* a cartographer's hierarchy: the bigger the region, the bigger, more capitalised and more widely spaced its name */
+    const tier=r.area>=6?2:r.area>=2.5?1:0; /* land area in tiles: 6+ a great region, 2.5+ a middling one */
+    const text=tier===2?nm.toUpperCase():nm;
+    let track=[.02,.1,.28][tier];                         /* letter-spacing, in ems */
+    const glyph=tier===2?.72:tier===1?.62:.5;             /* average glyph width, in ems, for each style */
+    let fs=Math.min([.13,.21,.36][tier],.08+.04*r.area);
+    const floor=[.09,.14,.2][tier];                       /* the hierarchy holds: a great region is never lettered smaller than a small one */
+    const span=Math.max(r.w*1.1,.7);                      /* names may run a little past their land, as on old maps */
+    if(fs*text.length*(glyph+track)>span)track=Math.max(.04,span/(fs*text.length)-glyph); /* tighten the spacing first */
+    if(fs*text.length*(glyph+track)>span)fs=Math.max(floor,span/(text.length*(glyph+track))); /* then the size, down to the floor */
+    const cls='label'+(water?' water':'')+(tier===0?' local':'');
+    s+='<text class="'+cls+'" x="'+f3(r.cx)+'" y="'+f3(r.cy+fs*.35)+'" text-anchor="middle" font-size="'+f3(fs)+'" letter-spacing="'+f3(fs*track)+'">'+esc(text)+'</text>';}
+  for(const f of (G.flash||[])){const r=R.find(z=>z.key===f.key);if(!r)continue;
+    const sy_=r.cy-(G.names[r.key]?.27:0); /* sits above a region's name, never on it */
+    if(f.pts)s+='<g class="seal" transform="translate('+f3(r.cx)+' '+f3(sy_)+')"><path d="'+(()=>{let d='';for(let k=0;k<=16;k++){const a=k/16*6.2832,rr=.17+(k%2?.012:0);d+=(k?'L':'M')+f3(Math.cos(a)*rr)+' '+f3(Math.sin(a)*rr);}return d+'Z';})()+'" fill="#a83a2e" stroke="#6e2219" stroke-width=".012"/><circle r=".13" fill="none" stroke="#f6eedb" stroke-opacity=".45" stroke-width=".008"/><text y=".055" text-anchor="middle" font-size=".15">+'+f.pts+'</text></g>';
+    else s+='<g class="seal"><text class="small" x="'+f3(r.cx)+'" y="'+f3(r.cy)+'" text-anchor="middle" font-size=".11">too small to score</text></g>';}
+  if(UI.region){const r=R.find(z=>z.key===UI.region);if(r)for(const sct of r.secs){const [k,i]=sct.split('|');const [x,y]=k.split(',').map(Number);const g=geo(x,y);const a=g.p[+i],b=g.p[(+i+1)%3];s+='<path class="chosen" d="M'+a[0]+' '+a[1]+'L'+b[0]+' '+b[1]+'L'+g.c[0]+' '+g.c[1]+'Z"/>';}}
+  if(UI.sel!=null&&!G.over){const t=G.row[UI.sel];const hints=G.laid<HINT_TURNS*G.players.length;
+    for(const [cx_,cy_] of openCells()){const g=geo(cx_,cy_);g.p.forEach(grow);const fit=fits(t,cx_,cy_).length>0;
+      if(UI.pending&&UI.pending.x===cx_&&UI.pending.y===cy_)continue;if(hints&&!fit)continue;
+      s+='<path class="slot'+(hints?'':' ghost')+'" data-fit="'+(fit?1:0)+'" data-x="'+cx_+'" data-y="'+cy_+'" d="M'+g.p.map(q=>q.join(' ')).join('L')+'Z"/>';}
+    if(UI.pending){const P=UI.pending;const g=geo(P.x,P.y);const r=P.rots[P.ri];s+='<g data-pending="1" style="cursor:pointer">'+tileSVG([0,1,2].map(i=>t.edges[(i+r)%3]),t.centre,g)+'<path class="pending" d="M'+g.p.map(q=>q.join(' ')).join('L')+'Z"/></g>';}}
+  else for(const r of R){/* hit areas: tap any region to see its size; finished ones can be named */
+    for(const sct of r.secs){const [k,i]=sct.split('|');const [x,y]=k.split(',').map(Number);const g=geo(x,y);const a=g.p[+i],b=g.p[(+i+1)%3];
+      s+='<path class="regionhit" data-region="'+r.key+'" d="M'+a[0]+' '+a[1]+'L'+b[0]+' '+b[1]+'L'+g.c[0]+' '+g.c[1]+'Z"><title>'+esc(G.names[r.key]||((r.done?'A finished ':'An open ')+BNAME[r.b]+' region with '+r.size+(r.size===1?' emblem':' emblems')))+'</title></path>';}}
+  const pad=.8;svg.setAttribute('viewBox',(x0-pad)+' '+(y0-pad)+' '+(x1-x0+2*pad)+' '+(y1-y0+2*pad));svg.innerHTML=s;
+  return R;}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function miniTile(t){const k=t.edges.join('')+t.centre;let n=7;for(let i=0;i<k.length;i++)n=n*31+k.charCodeAt(i);
+  return '<svg viewBox="0 0 1 .9" aria-hidden="true">'+tileSVG(t.edges,t.centre,{p:[[.5,.07],[.93,.82],[.07,.82]],c:[.5,.57]},n%997)+'</svg>';}
+
+function show(){
+  if(!G){$('setupView').hidden=false;$('gameView').hidden=true;renderSetup();return;}
+  $('setupView').hidden=true;$('gameView').hidden=false;
+  const R=render();const who=G.players[G.cur];const multi=G.players.length>1;const me=getMe();const myTurn=!G.over&&(!multi||me===G.cur);
+  let turn=G.daily?'<span class="end">Today’s map · '+esc(dayLabel(G.daily))+'</span>'+(G.over?'<div class="hint">Finished. A new map arrives tomorrow.</div>':''):G.over?'<span class="end">The map is finished.</span>':(multi?(myTurn?'<b>Your turn</b>, '+esc(who.name):'<b>'+esc(who.name)+'</b> to lay a tile'):'Lay a tile');
+  if(multi&&me!=null)turn+='<div class="hint">You are '+esc(G.players[me].name)+' · <button type="button" class="linkish" id="whoBtn">not you?</button></div>';
+  const fr=multi?freshness():'ok';
+  if(fr==='old')turn+='<div class="warnline">This is an older link: you’ve already seen a later move. <button type="button" id="latestBtn">Open the latest</button></div>';
+  if(fr==='fork')turn+='<div class="warnline">This link doesn’t follow the game you saw before. Two people may have moved from the same link: agree which map is real.</div>';
+  if(UI.err)turn+='<div class="warnline">'+esc(UI.err)+'</div>';
+  $('turn').innerHTML=turn;
+  $('row').innerHTML=G.row.map((t,i)=>{const live=!G.over&&slotsFor(t).length>0;return '<button type="button" class="rt'+(UI.sel===i?' sel':'')+(live?'':' dead')+'" data-i="'+i+'" aria-label="'+esc(describe(t))+(live?'':' (fits nowhere)')+'"'+(myTurn?'':' disabled')+'>'+miniTile(t)+'</button>';}).join('');
+  let hint='',acts='';
+  if(multi&&me==null){hint='Which player are you on this phone?';acts=G.players.map((p,i)=>'<button type="button" data-me="'+i+'">'+esc(p.name)+'</button>').join('');}
+  else if(multi&&UI.justMoved!=null&&!UI.sent){hint=G.over?'The map is finished. Send it so everyone sees the final scores.':'Send the map to '+who.name+' so they can take their turn.';acts='<button type="button" class="primary" id="sendBtn">Send my move</button>';}
+  else if(multi&&UI.sent&&UI.justMoved!=null){hint=(UI.copied?'Copied. Paste it into your chat. ':UI.showLink?'Copy this link into your chat: ':'Sent. ')+(G.over?'':'Waiting for '+who.name+'.');
+    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(linkUrl())+'" aria-label="Game link" style="width:100%">':'')+'<button type="button" id="sendBtn">Send again</button>';}
+  else if(G.over&&G.daily){const m=SOLO_MARK[G.length];hint=(G.players[0].score>=m?'You beat today’s mark of '+m+'. ':'Today’s mark was '+m+'. ')+(UI.shared?(UI.copied?'Copied: paste it into your chat.':UI.showLink?'Copy this into your chat:':'Shared.'):'Name your regions, then share your score.');
+    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+'<button type="button" class="primary" id="dailyShare">Share my score</button>';}
+  else if(G.over)hint='Name the regions you finished, then start a new map.';
+  else if(multi&&!myTurn){hint='Waiting for '+who.name+'. When they send their move, open the newest link.';acts='<button type="button" id="sendBtn">Share the map</button>';}
+  else if(UI.pending){const n=UI.pending.rots.length;hint=n>1?'It fits '+n+' ways. Turn it until it looks right, then lay it.':'Lay it here, or take it back.';
+    acts=(n>1?'<button type="button" id="rotBtn">Turn it (R)</button>':'')+'<button type="button" class="primary" id="layBtn">Lay it (Enter)</button><button type="button" id="backBtn">Take it back (Esc)</button>';}
+  else if(UI.sel!=null){const hints=G.laid<HINT_TURNS*G.players.length;
+    hint=!slotsFor(G.row[UI.sel]).length?'This tile fits nowhere on the map right now. Pick another.':UI.miss?'It doesn’t fit there: every edge it touches must match. Try another space.':hints?'Tap a dashed space on the map.':'Tap the space where it fits. Every edge it touches must match.';}
+  else hint='Pick a tile from the row.';
+  $('hint').textContent=hint;$('acts').innerHTML=acts;const lo=$('linkOut');if(lo){lo.focus();lo.select();}
+  $('scores').innerHTML=G.players.map((p,i)=>'<tr class="'+(i===G.cur&&!G.over?'cur':'')+'"><td>'+esc(p.name)+'</td><td class="r">'+p.score+'</td></tr>').join('');
+  $('progress').textContent=G.laid+' of '+G.limit+' tiles laid · '+G.bag.length+' in the bag'+(G.players.length===1?' · the mark to beat: '+SOLO_MARK[G.length]:'');
+  $('coms').innerHTML=G.coms.map(c=>{const d=COMMISSIONS.find(x=>x.id===c.id);return '<div><span><b>'+d.name+'</b><br>'+d.text+(c.by!=null?'<br><span class="by">Fulfilled by '+esc(G.players[c.by].name)+'</span>':'')+'</span><span class="pts">'+d.pts+'</span></div>';}).join('');
+  const named=R.filter(r=>r.done&&G.names[r.key]);
+  $('legend').innerHTML=named.length?named.map(r=>'<div><span class="sw" style="background:'+WASH[r.b]+'"></span>'+esc(G.names[r.key])+' <span class="hint">· '+BNAME[r.b]+', '+r.size+(r.size===1?' emblem':' emblems')+'</span></div>').join(''):'<span class="hint">No regions named yet.</span>';
+  if(UI.region&&R.find(z=>z.key===UI.region)){const r=R.find(z=>z.key===UI.region);
+    const about='<p class="hint" style="color:var(--ink)">'+(G.names[r.key]?'<b>'+esc(G.names[r.key])+'</b>: ':'')+(r.done?'a finished ':'an open ')+BNAME[r.b]+' region with <b>'+r.size+(r.size===1?' emblem':' emblems')+'</b>. '+
+      (r.done?(r.size>=MIN_REGION?'It scored '+(G.scored[r.key]||r.size)+'.':'Too small to score.'):'It still runs to the edge of the map in '+r.openN+(r.openN===1?' place':' places')+'. Finished now, it would score '+(r.size>=MIN_REGION?r.size:'nothing ('+MIN_REGION+' emblems needed)')+'.')+'</p>';
+    if(!r.done){$('namer').innerHTML=about;}else
+    $('namer').innerHTML=about+'<form class="namer" id="nameForm"><input type="text" id="nameIn" maxlength="40" aria-label="Region name" placeholder="Name this '+BNAME[r.b]+'" value="'+esc(G.names[r.key]||'')+'"><button type="submit" class="primary">Name it</button></form>';
+    const inp=$('nameIn');if(inp&&document.activeElement!==inp)inp.focus();}
+  else $('namer').innerHTML='';
+  $('log').innerHTML=G.log.slice().reverse().map(l=>'<li>'+esc(l)+'</li>').join('');
+}
+function renderSetup(){
+  let saved=null;try{saved=localStorage.getItem('firstland.game');}catch(e){}
+  $('setupView').innerHTML='<div class="setup"><h2>Today’s map</h2><p>Everyone gets the same tiles today: 48 of them. Build your map, then share your score and compare.</p>'+
+   '<div class="acts"><button type="button" class="primary" id="dailyBtn">'+(lsGet('firstland.daily.'+todayKey())?'Continue today’s map':'Play today’s map')+'</button></div>'+
+   '<h2 style="margin-top:22px">Or a map of your own</h2><p>Lay Zeptah’s triangle tiles so every edge matches. Finish a region of one biome, with no land running to the edge of the map, and score a point for each tile emblem inside it: the round seal at a tile’s centre shows its main biome. Thin edges close a region but don’t count. Three commissions pay extra. For your first three turns the map shows where your tile fits; after that, finding the fit is yours.</p><p class="hint">Playing with friends on their own phones: put your name first. After each turn, tap <b>Send my move</b> and send the link to the group chat; whoever is next opens the newest link.</p>'+
+   '<label>Players <select id="np">'+[1,2,3,4].map(n=>'<option value="'+n+'">'+n+(n===1?' (solo)':'')+'</option>').join('')+'</select></label>'+
+   '<div class="names" id="namesBox"></div>'+
+   '<label>Length <select id="len"><option value="short">Short: 48 tiles</option><option value="standard" selected>Standard: 72 tiles</option><option value="grand">Grand: 120 tiles</option></select></label>'+
+   '<div class="acts"><button type="button" id="startBtn">Lay the first land</button>'+(saved?'<button type="button" id="contBtn">Continue the saved map</button>':'')+'</div></div>';
+  const names=()=>{const n=+$('np').value;$('namesBox').innerHTML=Array.from({length:n},(_,i)=>'<input type="text" id="pn'+i+'" aria-label="Player '+(i+1)+' name" value="'+(n===1?'You':'Player '+(i+1))+'">').join('');};
+  $('np').addEventListener('change',names);names();$('dailyBtn').addEventListener('click',startDaily);
+  $('startBtn').addEventListener('click',()=>{const n=+$('np').value;newGame(Array.from({length:n},(_,i)=>($('pn'+i).value||('Player '+(i+1))).trim()),$('len').value);});
+  if(saved)$('contBtn').addEventListener('click',()=>{try{G=JSON.parse(saved);}catch(e){G=null;}show();});
+}
+function save(){try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
+
+/* ---------- input ---------- */
+$('row').addEventListener('click',e=>{const b=e.target.closest('.rt');if(!b||G.over)return;const i=+b.dataset.i;UI.pending=null;UI.region=null;UI.miss=false;UI.sel=UI.sel===i?null:i;show();});
+$('board').addEventListener('click',e=>{if(!G)return;
+  const sl=e.target.closest('.slot');if(sl&&UI.sel!=null){const x=+sl.dataset.x,y=+sl.dataset.y;const rots=fits(G.row[UI.sel],x,y);
+    if(!rots.length){UI.miss=true;UI.pending=null;show();return;}UI.miss=false;UI.pending={x,y,rots,ri:0};show();return;}
+  if(e.target.closest('[data-pending]')&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();return;}
+  const rh=e.target.closest('.regionhit');if(rh){UI.region=rh.dataset.region;show();}});
+$('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstland.me.'+G.seed,'');try{localStorage.removeItem('firstland.me.'+G.seed);}catch(x){}UI.justMoved=null;show();}
+  if(e.target.id==='latestBtn'){const seen=lsGet('firstland.seen.'+G.seed)||'';const code=encode().replace(/\.[0-9a-z]*$/,'.'+seen);const err=replay(code);try{history.replaceState(null,'','#g='+code);}catch(x){}UI.err=err;show();}});
+$('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
+  if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
+  if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
+$('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;save();show();});
+document.addEventListener('keydown',e=>{if(!G||e.target.tagName==='INPUT')return;
+  if(e.key==='Escape'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;}show();}
+  if((e.key==='r'||e.key==='R')&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
+  if(e.key==='Enter'&&UI.pending)lay();});
+$('showEdges').addEventListener('change',()=>{if(G)render();});
+$('newBtn').addEventListener('click',()=>{G=null;UI={sel:null,pending:null,hover:null,region:null};try{localStorage.removeItem('firstland.game');history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}show();});
+
+try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({G}));}catch(e){}
+function fromHash(){const h=location.hash||'';if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
+  UI={sel:null,pending:null,hover:null,region:null,err};if(G){noteSeen(false);save();}return true;}
+window.addEventListener('hashchange',()=>{if(fromHash())show();});
+const start=d=>{if(!fromHash()&&d&&d.G)G=d.G;show();};
+if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data);
+window.__fl={get G(){return G},regions,slotsFor,lay,get UI(){return UI},newGame,encode,replay,applyMove};
+})();
+</script>
+
+</body>
+</html>
