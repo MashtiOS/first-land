@@ -38,6 +38,10 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 input[type=text],select{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:4px 7px;min-width:0}
 .game{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.left{position:absolute;top:10px;left:12px;font-family:var(--display);color:#3a2e1f;line-height:1;pointer-events:none;text-shadow:0 0 6px #e9dcb8}
+.left b{font-size:34px;font-weight:700;display:block}
+.left span{font-family:var(--sc);font-size:13px;letter-spacing:.08em}
+.left.low{color:#a83a2e}
 .boardbox{background:#e9dcb8;border:1px solid var(--rule);border-radius:6px;min-width:0;position:relative}
 #board{display:block;width:100%;height:min(74vh,760px);touch-action:manipulation}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -109,7 +113,7 @@ tr.cur td{background:var(--paper2)}
     <span style="flex:1"></span><label class="sub"><input type="checkbox" id="showEdges"> Show tile edges</label><button type="button" id="newBtn">Menu</button></header>
   <div id="setupView" hidden></div>
   <div id="gameView" class="game" hidden>
-    <div class="boardbox"><svg id="board" role="img" aria-label="The map"></svg></div>
+    <div class="boardbox"><div class="left" id="tilesLeft" aria-live="polite"></div><svg id="board" role="img" aria-label="The map"></svg></div>
     <aside class="side">
       <div class="box"><div class="turn" id="turn"></div>
         <h2 style="margin-top:8px">The open row</h2><div class="row" id="row"></div>
@@ -497,7 +501,9 @@ function show(){
   const sub=$('subline');if(sub)sub.hidden=!G;$('newBtn').hidden=!G;const se=$('showEdges').closest('label');if(se)se.hidden=!G;
   if(!G){$('setupView').hidden=false;$('gameView').hidden=true;renderSetup();return;}
   $('setupView').hidden=true;$('gameView').hidden=false;
-  const R=render();const who=G.players[G.cur];const multi=G.players.length>1;const me=getMe();const myTurn=!G.over&&(!multi||me===G.cur);
+  const R=render();const who=G.players[G.cur];
+  {const n=Math.max(0,Math.min(G.limit-G.laid,G.bag.length+G.row.length)),el=$('tilesLeft');el.className='left'+(n<=8&&!G.over?' low':'');
+   el.innerHTML=G.over?'<span>The map is finished</span>':'<b>'+n+'</b><span>'+(n===1?'tile left':'tiles left')+'</span>';}const multi=G.players.length>1;const me=getMe();const myTurn=!G.over&&(!multi||me===G.cur);
   const chal=G.challenge?'<div class="hint">Challenge from '+esc(G.challenge.by)+': beat '+G.challenge.score+'.</div>':'';
   let turn=G.daily?'<span class="end">Today’s map · '+esc(dayLabel(G.daily))+'</span>'+(G.over?'<div class="hint">Finished. A new map arrives tomorrow.</div>':''):G.over?'<span class="end">The map is finished.</span>':(multi?(myTurn?'<b>Your turn</b>, '+esc(who.name):'<b>'+esc(who.name)+'</b> to lay a tile'):'Lay a tile');
   turn+=chal;
@@ -520,13 +526,14 @@ function show(){
   else if(G.over)hint='Name the regions you finished, then start a new map.';
   else if(multi&&!myTurn){hint='Waiting for '+who.name+'. When they send their move, open the newest link.';acts='<button type="button" id="sendBtn">Share the map</button>';}
   else if(UI.pending){const n=UI.pending.rots.length;hint=n>1?'It fits '+n+' ways. Turn it until it looks right, then lay it.':'Lay it here, or take it back.';
-    acts=(n>1?'<button type="button" id="rotBtn">Turn it (R)</button>':'')+'<button type="button" class="primary" id="layBtn">Lay it (Enter)</button><button type="button" id="backBtn">Take it back (Esc)</button>';}
-  else if(UI.sel!=null){const hints=G.laid<HINT_TURNS*G.players.length;
+    acts=(n>1?'<button type="button" id="rotBtn">Turn it (R)</button>':'')+'<button type="button" class="primary" id="layBtn">Lay it (E)</button><button type="button" id="backBtn">Take it back (Q)</button>';}
+  else if(UI.sel!=null){const hints=G.laid<HINT_TURNS*G.players.length;/* keys: 1-6 pick, R turn, E or Space lay, Q back */
     hint=!slotsFor(G.row[UI.sel]).length?'This tile fits nowhere on the map right now. Pick another.':UI.miss?'It doesn’t fit there: every edge it touches must match. Try another space.':hints?'Tap a dashed space on the map.':'Tap the space where it fits. Every edge it touches must match.';}
-  else hint='Pick a tile from the row.';
+  else hint='Pick a tile from the row. On a keyboard: 1–6 picks, R turns, E or Space lays, Q takes back.';
   $('hint').textContent=hint;$('acts').innerHTML=acts;const lo=$('linkOut');if(lo){lo.focus();lo.select();}
   $('scores').innerHTML=G.players.map((p,i)=>'<tr class="'+(i===G.cur&&!G.over?'cur':'')+'"><td>'+esc(p.name)+'</td><td class="r">'+p.score+'</td></tr>').join('');
-  $('progress').textContent=G.laid+' of '+G.limit+' tiles laid · '+G.bag.length+' in the bag'+(G.players.length===1?' · the mark to beat: '+SOLO_MARK[G.length]:'');
+  const practice=G.players.length===1&&!G.daily&&!G.challenge;
+  $('progress').innerHTML=(practice?'<span class="acts" style="margin:0 0 6px"><button type="button" id="restartBtn">Start over (same tiles)</button><button type="button" id="freshBtn">New map</button></span><br>':'')+G.laid+' of '+G.limit+' tiles laid · '+G.bag.length+' in the bag'+(G.players.length===1?' · the mark to beat: '+SOLO_MARK[G.length]:'');
   $('coms').innerHTML=G.coms.map(c=>{const d=COMMISSIONS.find(x=>x.id===c.id);return '<div><span><b>'+d.name+'</b><br>'+d.text+(c.by!=null?'<br><span class="by">Fulfilled by '+esc(G.players[c.by].name)+'</span>':'')+'</span><span class="pts">'+d.pts+'</span></div>';}).join('');
   const named=R.filter(r=>r.done&&G.names[r.key]);
   $('legend').innerHTML=named.length?named.map(r=>'<div><span class="sw" style="background:'+WASH[r.b]+'"></span>'+esc(G.names[r.key])+' <span class="hint">· '+BNAME[r.b]+', '+r.size+(r.size===1?' emblem':' emblems')+'</span></div>').join(''):'<span class="hint">No regions named yet.</span>';
@@ -568,14 +575,17 @@ $('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstla
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
   if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
+$('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newGame(['You'],G.length,G.seed);if(e.target.id==='freshBtn')newGame(['You'],'standard');});
 $('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
 $('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
 document.addEventListener('keydown',e=>{if(!G||e.target.tagName==='INPUT')return;
-  if(e.key==='Escape'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;}show();}
-  if((e.key==='r'||e.key==='R')&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
-  if(e.key==='Enter'&&UI.pending)lay();});
+  const k=e.key.toLowerCase();
+  if(k==='escape'||k==='q'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;}show();}
+  if(k==='r'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
+  if((k==='enter'||k==='e'||k===' ')&&UI.pending){e.preventDefault();lay();}
+  if(/^[1-6]$/.test(k)&&!G.over&&G.row[+k-1]){UI.pending=null;UI.region=null;UI.miss=false;UI.sel=UI.sel===+k-1?null:+k-1;show();}});
 $('showEdges').addEventListener('change',()=>{if(G)render();});
-$('newBtn').addEventListener('click',()=>{G=null;UI={sel:null,pending:null,hover:null,region:null};try{localStorage.removeItem('firstland.game');history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}show();});
+$('newBtn').addEventListener('click',()=>{if(G)save();G=null;UI={sel:null,pending:null,hover:null,region:null};try{history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}show();});
 
 try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({G}));}catch(e){}
 function fromHash(){const h=location.hash||'';
