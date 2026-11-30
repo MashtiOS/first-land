@@ -88,7 +88,12 @@ tr.cur td{background:var(--paper2)}
 .choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:12px 10px;min-height:64px}
 .choice .ct{font-family:var(--display);font-size:15px;letter-spacing:.04em}
 .choice .cs{font-size:12.5px;color:var(--muted);font-weight:400}
-@media (max-width:420px){.choices{grid-template-columns:1fr}}
+.choice.on{border-color:var(--gold)}
+.solo{grid-column:1/-1;padding-top:4px}
+.solo #contBtn{width:100%}
+.lens{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.lens .choice{min-height:56px;padding:8px 6px}
+@media (max-width:420px){.choices{grid-template-columns:1fr}.solo{order:1}#dailyBtn{order:2}}
 .setup label{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:6px 0}
 .names{display:flex;flex-direction:column;gap:5px;margin:6px 0 12px}
 .end{font-family:var(--head);font-size:16px}
@@ -674,10 +679,14 @@ function renderSetup(){
    '<li><b>Score it.</b> When your tile finishes a region, count the round emblems of that land inside it. 2 or more scores that many points.</li>'+
    '<li><b>Commissions.</b> The first map to show one earns its points.</li>'+
    '<li><b>The end.</b> When the last tile is laid, the highest score wins.</li></ol>'+
-   '<div class="choices"><button type="button" class="choice" id="startBtn"><span class="ct">'+(practice?'Continue Solo Practice':'Solo Practice')+'</span></button>'+
-   '<button type="button" class="choice primary" id="dailyBtn"><span class="ct">'+(daily?'Continue Today’s Map':'Play Today’s Map')+'</span><span class="cs">Compare against friends.</span></button></div></div>';
+   '<div class="choices"><button type="button" class="choice'+(UI.soloOpen?' on':'')+'" id="startBtn" aria-expanded="'+(UI.soloOpen?'true':'false')+'"><span class="ct">Solo Practice</span><span class="cs">'+(practice?'A map in progress, or a new one':'Choose how many tiles')+'</span></button>'+
+   '<button type="button" class="choice primary" id="dailyBtn"><span class="ct">'+(daily?'Continue Today’s Map':'Play Today’s Map')+'</span><span class="cs">Compare against friends.</span></button>'+
+   (UI.soloOpen?'<div class="solo">'+(practice?'<button type="button" class="choice" id="contBtn"><span class="ct">Continue</span><span class="cs">'+practice.laid+' of '+practice.limit+' tiles laid · '+practice.players[0].score+' points</span></button><p class="hint" style="margin:10px 0 6px">Or start a new map:</p>':'<p class="hint" style="margin:0 0 6px">How many tiles?</p>')+
+     '<div class="lens">'+['short','standard','grand'].map(l=>'<button type="button" class="choice len" data-len="'+l+'"><span class="ct">'+l[0].toUpperCase()+l.slice(1)+'</span><span class="cs">'+LENGTHS[l]+' tiles<br>mark '+SOLO_MARK[l]+'</span></button>').join('')+'</div></div>':'')+'</div></div>';
   $('dailyBtn').addEventListener('click',startDaily);
-  $('startBtn').addEventListener('click',()=>{if(practice){G=practice;UI={sel:null,pending:null,hover:null,region:null};show();}else newGame(['You'],'standard');});
+  $('startBtn').addEventListener('click',()=>{UI.soloOpen=!UI.soloOpen;renderSetup();});
+  const cb=$('contBtn');if(cb)cb.addEventListener('click',()=>{G=practice;UI={sel:null,pending:null,hover:null,region:null};show();});
+  for(const b of document.querySelectorAll('.len'))b.addEventListener('click',()=>{const l=b.dataset.len;UI={sel:null,pending:null,hover:null,region:null};newGame(['You'],l);});
 }
 function save(){try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
 
@@ -693,7 +702,7 @@ $('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstla
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
   if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
-$('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newGame(['You'],G.length,G.seed);if(e.target.id==='freshBtn')newGame(['You'],'standard');});
+$('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newGame(['You'],G.length,G.seed);if(e.target.id==='freshBtn')newGame(['You'],G.length);});
 $('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
 $('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
 document.addEventListener('keydown',e=>{if(!G)return;if(e.target.tagName==='INPUT'){if(e.key==='Escape'&&e.target.id==='nameIn')closePop();return;}
