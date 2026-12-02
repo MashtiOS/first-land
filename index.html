@@ -355,7 +355,7 @@ function startChallenge(c){
   try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
   UI={sel:null,pending:null,hover:null,region:null};save();show();}
 /* ---------- the leaderboard: today's map, arcade style. A small server replays every map it is sent and keeps the score it computes. ---------- */
-const LB_DEFAULT=''; /* the worker's address goes here once it is deployed */
+const LB_DEFAULT='https://first-land-board.jamiekjang.workers.dev'; /* Jamie's Cloudflare worker, 2026-12-02 */
 const LB_URL=(()=>{try{const q=new URLSearchParams(location.search).get('lb');if(q&&/^https?:\/\//.test(q))return q.replace(/\/+$/,'');}catch(e){}return LB_DEFAULT;})();
 const dailyDone=key=>(lsGet('firstland.daily.'+key)||'').length>=5*LENGTHS[DAILY_LENGTH];
 function shiftDay(key,n){const [y,m,d]=key.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+pad2(t.getMonth()+1)+'-'+pad2(t.getDate());}
