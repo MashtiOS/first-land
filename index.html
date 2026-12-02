@@ -90,6 +90,28 @@ tr.cur td{background:var(--paper2)}
 .choice .cs{font-size:12.5px;color:var(--muted);font-weight:400}
 .choice.on{border-color:var(--gold)}
 .solo{grid-column:1/-1;padding-top:4px}
+.lbdoor{width:100%;margin-top:10px}
+.lb .lbhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lb .lbhead h2{margin:0}
+.lbday{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 8px;font-family:var(--head);font-size:16px}
+.lbday .linkish{font-size:26px;line-height:1;text-decoration:none;padding:2px 10px;min-height:0}
+.lbday .lbsp{width:38px}
+.arcade{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-family:var(--display)}
+.arcade li{display:flex;align-items:baseline;gap:10px;padding:6px 8px;border-radius:5px}
+.arcade .rk{width:1.6em;text-align:right;color:var(--muted);font-weight:700}
+.arcade .nm{font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);text-decoration:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arcade a.nm{border-bottom:1px solid color-mix(in srgb,var(--gold) 55%,transparent)}
+.arcade a.nm:hover{color:var(--gold)}
+.arcade .lead{flex:1;border-bottom:2px dotted var(--rule);transform:translateY(-4px)}
+.arcade .sc{font-weight:700;font-size:19px;min-width:2ch;text-align:right}
+.arcade .dt{font-family:var(--head);font-size:13px;color:var(--muted)}
+.arcade li.top .rk{color:var(--ink)}
+.arcade li.t1{background:color-mix(in srgb,#a83a2e 12%,transparent)}
+.arcade li.t1 .rk,.arcade li.t1 .sc{color:#a83a2e}
+.arcade li.mine{outline:1px solid var(--gold)}
+.arcade.small li{padding:4px 8px}
+.arcade.small .sc{font-size:16px}
+.lbbest{font-family:var(--sc);font-weight:400;font-size:14px;letter-spacing:.07em;color:var(--muted);margin:18px 0 6px}
 .solo #contBtn{width:100%}
 .lens{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .lens .choice{min-height:56px;padding:8px 6px}
@@ -332,6 +354,54 @@ function startChallenge(c){
   const key='firstland.ch.'+c.seed.toString(36)+'.'+c.length;const saved=lsGet(key)||'';for(const [i,x,y,r] of unpackMoves(saved)){if(G.over||!applyMove(i,x,y,r))break;}
   try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
   UI={sel:null,pending:null,hover:null,region:null};save();show();}
+/* ---------- the leaderboard: today's map, arcade style. A small server replays every map it is sent and keeps the score it computes. ---------- */
+const LB_DEFAULT=''; /* the worker's address goes here once it is deployed */
+const LB_URL=(()=>{try{const q=new URLSearchParams(location.search).get('lb');if(q&&/^https?:\/\//.test(q))return q.replace(/\/+$/,'');}catch(e){}return LB_DEFAULT;})();
+const dailyDone=key=>(lsGet('firstland.daily.'+key)||'').length>=5*LENGTHS[DAILY_LENGTH];
+function shiftDay(key,n){const [y,m,d]=key.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+pad2(t.getMonth()+1)+'-'+pad2(t.getDate());}
+const mapHref=(date,name)=>'#v='+date+'.'+encName(name);
+async function lbFetch(path,opt){const r=await fetch(LB_URL+path,opt);let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j&&j.error||('The leaderboard answered '+r.status+'.'));return j;}
+function openBoard(date){UI.view='board';loadBoard(date||todayKey());}
+async function loadBoard(date){UI.board={date,state:'loading'};show();
+  try{const j=await lbFetch('/board?date='+date);if(UI.board&&UI.board.date===date)UI.board={date,state:'ok',data:j};}
+  catch(e){if(UI.board&&UI.board.date===date)UI.board={date,state:'error',msg:e.message};}
+  if(UI.view==='board')show();}
+async function submitMap(){const name=myName();if(!name){UI.lbMsg='Sign your map with your name first.';show();const f=$('signName');if(f)f.focus();return;}
+  UI.lbBusy=true;UI.lbMsg='';show();
+  try{const j=await lbFetch('/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({date:G.daily,name,moves:packMoves(G.moves),names:G.names})});
+    lsSet('firstland.lb.'+G.daily,JSON.stringify({name:j.name,score:j.score,rank:j.rank,of:j.of}));
+    UI.lbMsg=j.kept!=null&&j.kept>j.score?'Your better map, '+j.kept+' points, already carries the name '+j.name+'. It stands at #'+j.rank+' of '+j.of+'.':'On the board: #'+j.rank+' of '+j.of+' today.';}
+  catch(e){UI.lbMsg=e.message||'The leaderboard couldn’t be reached.';}
+  UI.lbBusy=false;show();}
+function lbEndHtml(){if(!LB_URL||!G||!G.daily||G.view||!G.over)return '';const sent=lsGet('firstland.lb.'+G.daily);
+  return '<button type="button" class="primary" id="lbSubmit"'+(UI.lbBusy?' disabled':'')+'>'+(UI.lbBusy?'Sending…':sent?'Update my map on the board':'Put my map on the leaderboard')+'</button><button type="button" id="lbOpen">See the leaderboard</button>';}
+async function openMap(date,name){UI={sel:null,pending:null,hover:null,region:null,view:'board',board:{date,state:'loading',opening:name}};show();
+  if(date===todayKey()&&!dailyDone(date)){UI.board={date,state:'loading'};UI.lbNote='Finish today’s map to open the others’ maps.';loadBoard(date);return;}
+  try{const j=await lbFetch('/map?date='+date+'&name='+encodeURIComponent(name));
+    newGame(['You'],DAILY_LENGTH,dailySeed(date),true);for(const [i,x,y,r] of unpackMoves(j.moves)){if(G.over||!applyMove(i,x,y,r))break;}
+    G.daily=date;G.view={name:j.name,date,score:j.score};G.players[0].name=j.name;G.names=j.names||{};G.flash=[];
+    UI={sel:null,pending:null,hover:null,region:null};show();}
+  catch(e){UI.board={date,state:'error',msg:e.message};show();}}
+function renderBoard(){const B=UI.board||{date:todayKey(),state:'loading'};const today=todayKey();const me=myName().toLowerCase();
+  const open=B.date!==today||dailyDone(today);
+  const title=B.date===today?'Today’s map':B.date===shiftDay(today,-1)?'Yesterday’s map':'The map of '+dayLabel(B.date);
+  let h='<div class="setup lb"><div class="lbhead"><h2>Leaderboard</h2><button type="button" id="lbBack">Back</button></div>'+
+    '<div class="lbday"><button type="button" class="linkish" id="lbPrev" aria-label="The day before">‹</button><span><b>'+title+'</b> · '+esc(dayLabel(B.date))+'</span>'+
+    (B.date<today?'<button type="button" class="linkish" id="lbNext" aria-label="The day after">›</button>':'<span class="lbsp"></span>')+'</div>';
+  if(UI.lbNote)h+='<p class="warnline">'+esc(UI.lbNote)+'</p>';
+  if(B.state==='loading')h+='<p class="hint">'+(B.opening?'Opening '+esc(B.opening)+'’s map…':'Reading the board…')+'</p>';
+  else if(B.state==='error')h+='<p class="warnline">'+esc(B.msg||'The leaderboard couldn’t be reached.')+'</p>';
+  else{const d=B.data;
+    h+=d.day.length?'<ol class="arcade">'+d.day.map((e,i)=>'<li class="'+(i<3?'top t'+(i+1):'')+(e.name.toLowerCase()===me?' mine':'')+'"><span class="rk">'+(i+1)+'</span>'+
+      (open?'<a class="nm" href="'+mapHref(B.date,e.name)+'">'+esc(e.name)+'</a>':'<span class="nm">'+esc(e.name)+'</span>')+'<span class="lead"></span><span class="sc">'+e.score+'</span></li>').join('')+'</ol>'+
+      '<p class="hint">'+d.count+(d.count===1?' map':' maps')+' on this day.'+(open?' Tap a name to see the map.':' Finish today’s map to open the others’ maps.')+'</p>'
+      :'<p class="hint">No maps on the board for this day yet.'+(B.date===today?' Finish today’s map and be the first.':'')+'</p>';
+    if(d.best&&d.best.length)h+='<h3 class="lbbest">Best ever</h3><ol class="arcade small">'+d.best.map((e,i)=>{const op=e.date!==today||dailyDone(today);
+      return '<li class="'+(e.name.toLowerCase()===me?'mine':'')+'"><span class="rk">'+(i+1)+'</span>'+(op?'<a class="nm" href="'+mapHref(e.date,e.name)+'">'+esc(e.name)+'</a>':'<span class="nm">'+esc(e.name)+'</span>')+'<span class="lead"></span><span class="dt">'+esc(dayLabel(e.date))+'</span><span class="sc">'+e.score+'</span></li>';}).join('')+'</ol>';}
+  h+='</div>';$('setupView').innerHTML=h;
+  $('lbBack').addEventListener('click',()=>{UI.view=null;UI.lbNote='';show();});
+  $('lbPrev').addEventListener('click',()=>{UI.lbNote='';loadBoard(shiftDay(B.date,-1));});
+  const nx=$('lbNext');if(nx)nx.addEventListener('click',()=>{UI.lbNote='';loadBoard(shiftDay(B.date,1));});}
 /* ---------- Share my map: a picture of the finished map with the date and score ---------- */
 let FONTCSS=null;
 async function embeddedFonts(){if(FONTCSS!==null)return FONTCSS;FONTCSS='';try{
@@ -614,6 +684,7 @@ function miniTile(t){const k=t.edges.join('')+t.centre;let n=7;for(let i=0;i<k.l
 
 function show(){
   const sub=$('subline');if(sub)sub.hidden=!G;$('newBtn').hidden=!G;for(const id of ['legendBtn','logBtn'])$(id).hidden=!G;if(!G)$('pop').hidden=true;
+  if(UI.view==='board'){for(const id of ['legendBtn','logBtn','newBtn'])$(id).hidden=true;$('pop').hidden=true;$('setupView').hidden=false;$('gameView').hidden=true;renderBoard();return;}
   if(!G){$('setupView').hidden=false;$('gameView').hidden=true;renderSetup();return;}
   $('setupView').hidden=true;$('gameView').hidden=false;
   const R=render();const who=G.players[G.cur];
@@ -627,16 +698,19 @@ function show(){
   if(fr==='old')turn+='<div class="warnline">This is an older link: you’ve already seen a later move. <button type="button" id="latestBtn">Open the latest</button></div>';
   if(fr==='fork')turn+='<div class="warnline">This link doesn’t follow the game you saw before. Two people may have moved from the same link: agree which map is real.</div>';
   if(UI.err)turn+='<div class="warnline">'+esc(UI.err)+'</div>';
+  if(G.view)turn='<span class="end">'+esc(G.view.name)+'’s map</span><div class="hint">'+esc(dayLabel(G.view.date))+' · '+G.view.score+(G.view.score===1?' point':' points')+'</div>';
   $('turn').innerHTML=turn;
-  $('row').innerHTML=G.row.map((t,i)=>{const live=!G.over&&slotsFor(t).length>0;return '<button type="button" class="rt'+(UI.sel===i?' sel':'')+(live?'':' dead')+'" data-i="'+i+'" aria-label="'+esc(describe(t))+(live?'':' (fits nowhere)')+'"'+(myTurn?'':' disabled')+'>'+miniTile(t)+'</button>';}).join('');
+  document.querySelector('.rowhead').hidden=!!G.view;
+  $('row').innerHTML=G.view?'':G.row.map((t,i)=>{const live=!G.over&&slotsFor(t).length>0;return '<button type="button" class="rt'+(UI.sel===i?' sel':'')+(live?'':' dead')+'" data-i="'+i+'" aria-label="'+esc(describe(t))+(live?'':' (fits nowhere)')+'"'+(myTurn?'':' disabled')+'>'+miniTile(t)+'</button>';}).join('');
   let hint='',acts='';
   if(multi&&me==null){hint='Which player are you on this phone?';acts=G.players.map((p,i)=>'<button type="button" data-me="'+i+'">'+esc(p.name)+'</button>').join('');}
   else if(multi&&UI.justMoved!=null&&!UI.sent){hint=G.over?'The map is finished. Send it so everyone sees the final scores.':'Send the map to '+who.name+' so they can take their turn.';acts='<button type="button" class="primary" id="sendBtn">Send my move</button>';}
   else if(multi&&UI.sent&&UI.justMoved!=null){hint=(UI.copied?'Copied. Paste it into your chat. ':UI.showLink?'Copy this link into your chat: ':'Sent. ')+(G.over?'':'Waiting for '+who.name+'.');
     acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(linkUrl())+'" aria-label="Game link" style="width:100%">':'')+'<button type="button" id="sendBtn">Send again</button>';}
+  else if(G.view){hint='Tap a region to see its count.';acts=(LB_URL?'<button type="button" id="lbOpen">Leaderboard</button>':'')+'<button type="button" class="primary" id="dailyGo">'+(dailyDone(todayKey())?'My map today':'Play today’s map')+'</button>';}
   else if(G.over&&G.players.length===1&&(G.daily||G.challenge)){const m=SOLO_MARK[G.length],sc=G.players[0].score,c=G.challenge;
     hint=(c?(sc>c.score?'You beat '+c.by+'’s '+c.score+'. ':sc===c.score?'A tie with '+c.by+' at '+c.score+'. ':c.by+' wins with '+c.score+'. '):(sc>=m?'You beat today’s mark of '+m+'. ':'Today’s mark was '+m+'. '))+(UI.shared?(UI.copied?'Copied: paste it into your chat.':UI.showLink?'Copy this into your chat:':'Shared.'):'Name your regions, then share your score.');
-    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+signField()+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
+    acts=(UI.showLink?'<input type="text" id="linkOut" readonly value="'+esc(UI.shareText||'')+'" aria-label="Your result" style="width:100%">':'')+signField()+lbEndHtml()+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';if(UI.lbMsg)hint=UI.lbMsg;}
   else if(G.over&&G.players.length===1){hint='Name the regions you finished, then share your map.'+(UI.mapSaved?' Saved the picture to your downloads.':'');acts=signField()+mapButton()+'<button type="button" id="dailyShare">Share my score</button>';}
   else if(G.over)hint='Name the regions you finished, then start a new map.';
   else if(multi&&!myTurn){hint='Waiting for '+who.name+'. When they send their move, open the newest link.';acts='<button type="button" id="sendBtn">Share the map</button>';}
@@ -663,7 +737,7 @@ function show(){
   if(reg){const r=reg;
     const about='<p class="hint" style="color:var(--ink)">'+(G.names[r.key]?'A finished '+BNAME[r.b]+' region with ':r.done?'It has ':'It has ')+'<b>'+r.size+(r.size===1?' emblem':' emblems')+'</b>. '+
       (r.done?(r.size>=MIN_REGION?'It scored '+(G.scored[r.key]||r.size)+'.':'Too small to score.'):'It still runs to the edge of the map in '+r.openN+(r.openN===1?' place':' places')+'. Finished now, it would score '+(r.size>=MIN_REGION?r.size:'nothing ('+MIN_REGION+' emblems needed)')+'.')+'</p>';
-    if(!r.done){$('namer').innerHTML=about;}else
+    if(!r.done||G.view){$('namer').innerHTML=about;}else
     $('namer').innerHTML=about+'<form class="namer" id="nameForm"><input type="text" id="nameIn" maxlength="40" enterkeyhint="done" autocapitalize="words" aria-label="Region name" placeholder="Name this '+BNAME[r.b]+'" value="'+esc(G.names[r.key]||'')+'"><button type="submit" class="primary">Name it</button></form>';
     const inp=$('nameIn');if(inp&&document.activeElement!==inp)inp.focus({preventScroll:true});}
   else $('namer').innerHTML='';
@@ -683,12 +757,13 @@ function renderSetup(){
    '<button type="button" class="choice primary" id="dailyBtn"><span class="ct">'+(daily?'Continue Today’s Map':'Play Today’s Map')+'</span><span class="cs">Compare against friends.</span></button>'+
    (UI.soloOpen?'<div class="solo">'+(practice?'<button type="button" class="choice" id="contBtn"><span class="ct">Continue</span><span class="cs">'+practice.laid+' of '+practice.limit+' tiles laid · '+practice.players[0].score+' points</span></button><p class="hint" style="margin:10px 0 6px">Or start a new map:</p>':'<p class="hint" style="margin:0 0 6px">How many tiles?</p>')+
      '<div class="lens">'+['short','standard','grand'].map(l=>'<button type="button" class="choice len" data-len="'+l+'"><span class="ct">'+l[0].toUpperCase()+l.slice(1)+'</span><span class="cs">'+LENGTHS[l]+' tiles<br>mark '+SOLO_MARK[l]+'</span></button>').join('')+'</div></div>':'')+'</div></div>';
+  if(LB_URL){$('setupView').querySelector('.setup').insertAdjacentHTML('beforeend','<button type="button" class="choice lbdoor" id="lbDoor"><span class="ct">Leaderboard</span><span class="cs">Today’s best maps</span></button>');$('lbDoor').addEventListener('click',()=>openBoard());}
   $('dailyBtn').addEventListener('click',startDaily);
   $('startBtn').addEventListener('click',()=>{UI.soloOpen=!UI.soloOpen;renderSetup();});
   const cb=$('contBtn');if(cb)cb.addEventListener('click',()=>{G=practice;UI={sel:null,pending:null,hover:null,region:null};show();});
   for(const b of document.querySelectorAll('.len'))b.addEventListener('click',()=>{const l=b.dataset.len;UI={sel:null,pending:null,hover:null,region:null};newGame(['You'],l);});
 }
-function save(){try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
+function save(){if(G&&G.view)return;try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
 
 /* ---------- input ---------- */
 $('row').addEventListener('click',e=>{const b=e.target.closest('.rt');if(!b||G.over)return;const i=+b.dataset.i;UI.pending=null;UI.region=null;UI.pop=null;UI.miss=false;UI.sel=UI.sel===i?null:i;show();});
@@ -701,6 +776,8 @@ $('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstla
   if(e.target.id==='latestBtn'){const seen=lsGet('firstland.seen.'+G.seed)||'';const code=encode().replace(/\.[0-9a-z]*$/,'.'+seen);const err=replay(code);try{history.replaceState(null,'','#g='+code);}catch(x){}UI.err=err;show();}});
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
   if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
+  if(e.target.id==='lbSubmit'){submitMap();return;}if(e.target.id==='lbOpen'){try{history.replaceState(null,'',location.href.split('#')[0]);}catch(x){}openBoard(G.view?G.view.date:G.daily);return;}
+  if(e.target.id==='dailyGo'){startDaily();return;}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
 $('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newGame(['You'],G.length,G.seed);if(e.target.id==='freshBtn')newGame(['You'],G.length);});
 $('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
@@ -720,6 +797,8 @@ $('newBtn').addEventListener('click',()=>{if(G)save();G=null;UI={sel:null,pendin
 
 try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({G}));}catch(e){}
 function fromHash(){const h=location.hash||'';
+  if(h.startsWith('#v=')&&LB_URL){const v=h.slice(3),dot=v.indexOf('.');const date=v.slice(0,dot);let name='';try{name=decodeURIComponent(v.slice(dot+1));}catch(e){}
+    if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&name){openMap(date,name);return true;}}
   if(h.startsWith('#c=')){const c=parseChallenge(decodeURIComponent(h.slice(3)));if(c){startChallenge(c);return true;}}
   if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
   UI={sel:null,pending:null,hover:null,region:null,err};if(G){noteSeen(false);save();}return true;}
