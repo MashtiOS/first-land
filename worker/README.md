@@ -19,9 +19,9 @@ the game's own rules (copied from the game into `worker.js`) to compute the scor
    Variable name `DB` (exactly), database `first-land`. Save, and deploy if asked.
 6. Open the worker's address (it looks like `https://first-land-board.<you>.workers.dev`).
    It should answer `{"ok":true,"game":"First Land",…}`.
-7. Send that address to Claude, who puts it into the game. To try it before then, open
-   the game with `?lb=` and the address, e.g.
-   `https://mashtios.github.io/first-land/?lb=https://first-land-board.<you>.workers.dev`
+7. Send that address to Claude, who puts it into the game. (The game talks only to the
+   address built into it. `?lb=` on the game's link is for testing against a server on
+   your own machine, e.g. `?lb=http://localhost:8787`; any other address is ignored.)
 
 ## Keeping it in step with the game
 

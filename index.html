@@ -324,8 +324,12 @@ function replay(code){const d=decode(code);if(!d)return 'This link is damaged: t
   return null;}
 function linkUrl(){return location.href.split('#')[0]+'#g='+encode();}
 function writeHash(){try{history.replaceState(null,'','#g='+encode());}catch(e){location.hash='g='+encode();}noteSeen(true);}
-function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
-function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+/* when the browser refuses storage (cookies blocked, some in-app browsers), the name, "which player am I" and "today's map is done" are kept for this visit */
+const MEM={};let LS_BAD=false;
+function lsGet(k){if(LS_BAD&&k in MEM)return MEM[k];try{return localStorage.getItem(k);}catch(e){return k in MEM?MEM[k]:null;}}
+function lsSet(k,v){MEM[k]=String(v);try{localStorage.setItem(k,v);}catch(e){LS_BAD=true;}}
+function lsDel(k){delete MEM[k];try{localStorage.removeItem(k);}catch(e){}}
+const safeDecode=x=>{try{return decodeURIComponent(x);}catch(e){return null;}};
 function getMe(){if(!G||G.players.length<2)return 0;const v=lsGet('firstland.me.'+G.seed);return v==null?null:+v;}
 function setMe(i){lsSet('firstland.me.'+G.seed,String(i));}
 function noteSeen(force){const prev=lsGet('firstland.seen.'+G.seed)||'';const now=packMoves(G.moves);if(force||now.startsWith(prev))lsSet('firstland.seen.'+G.seed,now);}
@@ -352,26 +356,31 @@ function startDaily(){const key=todayKey();newGame(['You'],DAILY_LENGTH,dailySee
 const EMOJI={G:'🌾',F:'🌲',M:'⛰️',W:'🌊',D:'🏜️'};
 /* ---------- challenge links: the same tiles, and the score to beat ---------- */
 const myName=()=>(lsGet('firstland.name')||'').trim();
-function challengeUrl(){return location.href.split('#')[0]+'#c='+[G.seed.toString(36),LCODE[G.length],G.players[0].score,encName(myName()||'A friend'),G.daily||''].join('.');}
+function challengeUrl(){return location.href.split('#')[0]+'#c='+[G.seed.toString(36),LCODE[G.length],G.players[0].score,encName(myName()||'A friend'),G.daily||''].join('.')+(G.bonus?'.b':'');} /* .b: scored with the big-region bonus, so the challenger plays with it too */
 function parseChallenge(code){const f=String(code).split('.');if(f.length<4)return null;const seed=parseInt(f[0],36),length=LFROM[f[1]],score=parseInt(f[2],10);
   let by='A friend';try{by=decodeURIComponent(f[3])||by;}catch(e){}const date=/^\d{4}-\d{2}-\d{2}$/.test(f[4]||'')?f[4]:'';
-  return Number.isFinite(seed)&&length&&Number.isFinite(score)?{seed,length,score,by:by.slice(0,30),date}:null;}
+  return Number.isFinite(seed)&&length&&Number.isFinite(score)?{seed,length,score,by:by.slice(0,30),date,bonus:f[5]==='b'}:null;}
 function startChallenge(c){
   if(c.date&&c.date===todayKey()){startDaily();G.challenge={by:c.by,score:c.score};save();show();return;}  /* today's map: the same as playing the daily */
-  newGame(['You'],c.length,c.seed,true);G.challenge={by:c.by,score:c.score,date:c.date};
+  newGame(['You'],c.length,c.seed,true);G.bonus=!!c.bonus;G.challenge={by:c.by,score:c.score,date:c.date};
   const key='firstland.ch.'+c.seed.toString(36)+'.'+c.length;const saved=lsGet(key)||'';for(const [i,x,y,r] of unpackMoves(saved)){if(G.over||!applyMove(i,x,y,r))break;}
   try{const n=JSON.parse(lsGet('firstland.names.'+G.seed)||'{}');if(n&&typeof n==='object')G.names=n;}catch(e){}
   UI={sel:null,pending:null,hover:null,region:null};save();show();}
 /* ---------- the leaderboard: today's map, arcade style. A small server replays every map it is sent and keeps the score it computes. ---------- */
 const LB_DEFAULT='https://first-land-board.jamiekjang.workers.dev'; /* Jamie's Cloudflare worker, 2026-12-02 */
-const LB_URL=(()=>{try{const q=new URLSearchParams(location.search).get('lb');if(q&&/^https?:\/\//.test(q))return q.replace(/\/+$/,'');}catch(e){}return LB_DEFAULT;})();
+/* ?lb= points the game at a test server, and only one on this machine: any other address in a link could feed the page its own "scores" */
+const LB_URL=(()=>{try{const q=new URLSearchParams(location.search).get('lb');if(q&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(q))return q.replace(/\/+$/,'');}catch(e){}return LB_DEFAULT;})();
+const isDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d);
+function cleanBoard(j){const row=e=>({name:String(e&&e.name!=null?e.name:'').slice(0,40),score:+(e&&e.score)|0,date:isDay(e&&e.date)?e.date:''});
+  return {day:Array.isArray(j&&j.day)?j.day.map(row).filter(e=>e.name):[],count:+(j&&j.count)|0,best:Array.isArray(j&&j.best)?j.best.map(row).filter(e=>e.name&&e.date):[]};}
+const dropHash=()=>{try{history.replaceState(null,'',location.href.split('#')[0]);}catch(e){}};
 const dailyDone=key=>(lsGet('firstland.daily.'+key)||'').length>=5*LENGTHS[DAILY_LENGTH];
 function shiftDay(key,n){const [y,m,d]=key.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+pad2(t.getMonth()+1)+'-'+pad2(t.getDate());}
 const mapHref=(date,name)=>'#v='+date+'.'+encName(name);
 async function lbFetch(path,opt){const r=await fetch(LB_URL+path,opt);let j=null;try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j&&j.error||('The leaderboard answered '+r.status+'.'));return j;}
 function openBoard(date){UI.view='board';loadBoard(date||todayKey());}
 async function loadBoard(date){UI.board={date,state:'loading'};show();
-  try{const j=await lbFetch('/board?date='+date);if(UI.board&&UI.board.date===date)UI.board={date,state:'ok',data:j};}
+  try{const j=cleanBoard(await lbFetch('/board?date='+date));if(UI.board&&UI.board.date===date)UI.board={date,state:'ok',data:j};}
   catch(e){if(UI.board&&UI.board.date===date)UI.board={date,state:'error',msg:e.message};}
   if(UI.view==='board')show();}
 async function submitMap(){const name=myName();if(!name){UI.lbMsg='Sign your map with your name first.';show();const f=$('signName');if(f)f.focus();return;}
@@ -383,15 +392,18 @@ async function submitMap(){const name=myName();if(!name){UI.lbMsg='Sign your map
   UI.lbBusy=false;show();}
 function lbEndHtml(){if(!LB_URL||!G||!G.daily||G.view||!G.over)return '';const sent=lsGet('firstland.lb.'+G.daily);
   return '<button type="button" class="primary" id="lbSubmit"'+(UI.lbBusy?' disabled':'')+'>'+(UI.lbBusy?'Sending…':sent?'Update my map on the board':'Put my map on the leaderboard')+'</button><button type="button" id="lbOpen">See the leaderboard</button>';}
-async function openMap(date,name){UI={sel:null,pending:null,hover:null,region:null,view:'board',board:{date,state:'loading',opening:name}};show();
-  if(date===todayKey()&&!dailyDone(date)){UI.board={date,state:'loading'};UI.lbNote='Finish today’s map to open the others’ maps.';loadBoard(date);return;}
-  try{const j=await lbFetch('/map?date='+date+'&name='+encodeURIComponent(name));
-    newGame(['You'],DAILY_LENGTH,dailySeed(date),true);for(const [i,x,y,r] of unpackMoves(j.moves)){if(G.over||!applyMove(i,x,y,r))break;}
-    G.daily=date;G.view={name:j.name,date,score:j.score};G.players[0].name=j.name;G.names=j.names||{};G.flash=[];
+const mapShut=date=>date>=todayKey()&&!dailyDone(date); /* a map you haven't played yet: today's, or a later day's from a player whose day began before yours */
+async function openMap(date,name){const ui=UI={sel:null,pending:null,hover:null,region:null,view:'board',board:{date,state:'loading',opening:name}};show();
+  const waiting=()=>UI===ui&&UI.view==='board'&&UI.board&&UI.board.opening===name&&UI.board.date===date; /* still on "Opening …": not gone back, to another day, or into a game */
+  if(mapShut(date)){dropHash();UI.lbNote=date>todayKey()?'That map belongs to a day that hasn’t begun where you are. It opens once you’ve played it.':'Finish today’s map to open the others’ maps.';loadBoard(date>todayKey()?todayKey():date);return;}
+  try{const j=await lbFetch('/map?date='+date+'&name='+encodeURIComponent(name));if(!waiting())return;
+    const who=String(j.name!=null?j.name:name).slice(0,40);
+    newGame(['You'],DAILY_LENGTH,dailySeed(date),true);for(const [i,x,y,r] of unpackMoves(String(j.moves||''))){if(G.over||!applyMove(i,x,y,r))break;}
+    G.daily=date;G.view={name:who,date,score:+j.score|0};G.players[0].name=who;G.names=j.names&&typeof j.names==='object'?j.names:{};G.flash=[];
     UI={sel:null,pending:null,hover:null,region:null};show();}
-  catch(e){UI.board={date,state:'error',msg:e.message};show();}}
+  catch(e){if(!waiting())return;dropHash();UI.board={date,state:'error',msg:e.message};show();}}
 function renderBoard(){const B=UI.board||{date:todayKey(),state:'loading'};const today=todayKey();const me=myName().toLowerCase();
-  const open=B.date!==today||dailyDone(today);
+  const open=!mapShut(B.date);
   const title=B.date===today?'Today’s map':B.date===shiftDay(today,-1)?'Yesterday’s map':'The map of '+dayLabel(B.date);
   let h='<div class="setup lb"><div class="lbhead"><h2>Leaderboard</h2><button type="button" id="lbBack">Back</button></div>'+
     '<div class="lbday"><button type="button" class="linkish" id="lbPrev" aria-label="The day before">‹</button><span><b>'+title+'</b> · '+esc(dayLabel(B.date))+'</span>'+
@@ -404,7 +416,7 @@ function renderBoard(){const B=UI.board||{date:todayKey(),state:'loading'};const
       (open?'<a class="nm" href="'+mapHref(B.date,e.name)+'">'+esc(e.name)+'</a>':'<span class="nm">'+esc(e.name)+'</span>')+'<span class="lead"></span><span class="sc">'+e.score+'</span></li>').join('')+'</ol>'+
       '<p class="hint">'+d.count+(d.count===1?' map':' maps')+' on this day.'+(open?' Tap a name to see the map.':' Finish today’s map to open the others’ maps.')+'</p>'
       :'<p class="hint">No maps on the board for this day yet.'+(B.date===today?' Finish today’s map and be the first.':'')+'</p>';
-    if(d.best&&d.best.length)h+='<h3 class="lbbest">Best ever</h3><ol class="arcade small">'+d.best.map((e,i)=>{const op=e.date!==today||dailyDone(today);
+    if(d.best&&d.best.length)h+='<h3 class="lbbest">Best ever</h3><ol class="arcade small">'+d.best.map((e,i)=>{const op=!mapShut(e.date);
       return '<li class="'+(e.name.toLowerCase()===me?'mine':'')+'"><span class="rk">'+(i+1)+'</span>'+(op?'<a class="nm" href="'+mapHref(e.date,e.name)+'">'+esc(e.name)+'</a>':'<span class="nm">'+esc(e.name)+'</span>')+'<span class="lead"></span><span class="dt">'+esc(dayLabel(e.date))+'</span><span class="sc">'+e.score+'</span></li>';}).join('')+'</ol>';}
   h+='</div>';$('setupView').innerHTML=h;
   $('lbBack').addEventListener('click',()=>{UI.view=null;UI.lbNote='';show();});
@@ -756,8 +768,8 @@ function show(){
   $('log').innerHTML=G.log.slice().reverse().map(l=>'<li>'+esc(l)+'</li>').join('');
 }
 function renderSetup(){
-  let saved=null;try{saved=JSON.parse(localStorage.getItem('firstland.game')||'null');}catch(e){}
-  const practice=saved&&!saved.daily&&!saved.over&&saved.players&&saved.players.length===1?saved:null;
+  const stored=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};const unfinished=g=>g&&!g.daily&&!g.over&&g.players&&g.players.length===1?g:null;
+  const practice=unfinished(stored('firstland.game'))||unfinished(stored('firstland.practice')); /* the last map played, else the practice map kept in its own slot */
   const daily=lsGet('firstland.daily.'+todayKey());
   $('setupView').innerHTML='<div class="setup"><ol class="rules">'+
    '<li><b>Lay a tile.</b> Take one of the six in the row and place it touching the map, so every edge it touches shows the same land on both sides. Turn it to fit.</li>'+
@@ -777,7 +789,8 @@ function renderSetup(){
   const bc=$('bonusChk');if(bc)bc.addEventListener('change',()=>lsSet('firstland.bonus',bc.checked?'on':'off'));
   for(const b of document.querySelectorAll('.len'))b.addEventListener('click',()=>{const l=b.dataset.len;UI={sel:null,pending:null,hover:null,region:null};newPractice(l);});
 }
-function save(){if(G&&G.view)return;try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
+const isPractice=g=>!!(g&&g.players&&g.players.length===1&&!g.daily&&!g.challenge&&!g.view);
+function save(){if(G&&G.view)return;try{const j=JSON.stringify(G);localStorage.setItem('firstland.game',j);if(isPractice(G))localStorage.setItem('firstland.practice',j);}catch(e){}}
 
 /* ---------- input ---------- */
 $('row').addEventListener('click',e=>{const b=e.target.closest('.rt');if(!b||G.over)return;const i=+b.dataset.i;UI.pending=null;UI.region=null;UI.pop=null;UI.miss=false;UI.sel=UI.sel===i?null:i;show();});
@@ -786,7 +799,7 @@ $('board').addEventListener('click',e=>{if(!G)return;
     if(!rots.length){UI.miss=true;UI.pending=null;show();return;}UI.miss=false;UI.pending={x,y,rots,ri:0};show();return;}
   if(e.target.closest('[data-pending]')&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();return;}
   const rh=e.target.closest('.regionhit,.seal.tap');if(rh){UI.region=UI.region===rh.dataset.region?null:rh.dataset.region;UI.pop=null;show();}});
-$('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsSet('firstland.me.'+G.seed,'');try{localStorage.removeItem('firstland.me.'+G.seed);}catch(x){}UI.justMoved=null;show();}
+$('turn').addEventListener('click',e=>{if(e.target.id==='whoBtn'){lsDel('firstland.me.'+G.seed);UI.justMoved=null;show();}
   if(e.target.id==='latestBtn'){const seen=lsGet('firstland.seen.'+G.seed)||'';const code=encode().replace(/\.[0-9a-z]*$/,'.'+seen);const err=replay(code);try{history.replaceState(null,'','#g='+code);}catch(x){}UI.err=err;show();}});
 $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(m){setMe(+m.dataset.me);show();return;}
   if(e.target.id==='sendBtn'){sendMove();return;}if(e.target.id==='dailyShare'){shareDaily();return;}if(e.target.id==='mapShare'){shareMap();return;}if(e.target.id==='rotBtn'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
@@ -802,6 +815,7 @@ $('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').
 document.addEventListener('keydown',e=>{if(!G)return;if(e.target.tagName==='INPUT'){if(e.key==='Escape'&&e.target.id==='nameIn')closePop();return;}
   const k=e.key.toLowerCase();
   if(k==='escape'||k==='q'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;UI.pop=null;}show();}
+  if(G.players.length>1&&getMe()!==G.cur)return; /* not your turn on this phone: the keys lay nothing, like the row */
   if(k==='r'&&UI.pending){UI.pending.ri=(UI.pending.ri+1)%UI.pending.rots.length;show();}
   if((k==='enter'||k==='e'||k===' ')&&UI.pending){e.preventDefault();lay();}
   if(/^[1-6]$/.test(k)&&!G.over&&G.row[+k-1]){UI.pending=null;UI.region=null;UI.miss=false;UI.sel=UI.sel===+k-1?null:+k-1;show();}});
@@ -816,8 +830,10 @@ try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.
 function fromHash(){const h=location.hash||'';
   if(h.startsWith('#v=')&&LB_URL){const v=h.slice(3),dot=v.indexOf('.');const date=v.slice(0,dot);let name='';try{name=decodeURIComponent(v.slice(dot+1));}catch(e){}
     if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&name){openMap(date,name);return true;}}
-  if(h.startsWith('#c=')){const c=parseChallenge(decodeURIComponent(h.slice(3)));if(c){startChallenge(c);return true;}}
-  if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
+  /* a link is read as it was written: names carry their own escapes (a full stop in a name is %2E), so decoding the whole link first broke "J.R." into fields.
+     Only if that fails is the whole link decoded, for a chat app that escaped it on the way */
+  if(h.startsWith('#c=')){const raw=h.slice(3);const c=parseChallenge(raw)||parseChallenge(safeDecode(raw)||'');if(c){startChallenge(c);return true;}return false;}
+  if(!h.startsWith('#g='))return false;const raw=h.slice(3);const err=replay(decode(raw)?raw:(safeDecode(raw)||raw));
   UI={sel:null,pending:null,hover:null,region:null,err};if(G){noteSeen(false);save();}return true;}
 window.addEventListener('hashchange',()=>{if(fromHash())show();else if(G&&G.view&&!location.hash)openBoard(G.view.date);}); /* Back from someone's map: the board it was opened from */
 const start=d=>{if(fromHash()){show();return;}if(d&&d.G)G=d.G;show();};
