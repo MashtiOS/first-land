@@ -91,6 +91,7 @@ tr.cur td{background:var(--paper2)}
 .choice.on{border-color:var(--gold)}
 .solo{grid-column:1/-1;padding-top:4px}
 .lbdoor{width:100%;margin-top:10px}
+.bonusopt{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin:4px 0 10px;font-size:14px}
 .lb .lbhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .lb .lbhead h2{margin:0}
 .lbday{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 8px;font-family:var(--head);font-size:16px}
@@ -224,6 +225,11 @@ let G=null, UI={sel:null,pending:null,hover:null,region:null};
 const LENGTHS={short:48,standard:72,grand:120};
 const SOLO_MARK={short:25,standard:50,grand:95}; /* from Jamie's scores, 2026-11-30: 26 on a short map, 50-55 on standard; grand extrapolated */
 const MIN_REGION=2;
+/* On trial in Solo Practice only (Jamie, 2026-12-03): big regions earn a bonus, so the risk of a long region pays.
+   Not in today's map or challenges, whose scores the leaderboard checks under the plain rule. */
+const BIG_BONUS=[[10,5],[6,2]];
+const bigBonus=size=>{for(const [at,b] of BIG_BONUS)if(size>=at)return b;return 0;};
+const regionPts=size=>size<MIN_REGION?0:size+(G&&G.bonus?bigBonus(size):0);
 const HINT_TURNS=3; /* Jamie: the dashed spaces show for each player's first three turns, then you find the fit yourself */
 const COMMISSIONS=[
   {id:'sea',need:4,short:'Sea · 4+ emblems',b:'W',name:'Inland Sea',text:'A finished sea with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='W'&&r.size>=4)},
@@ -244,6 +250,8 @@ function newGame(names,length,seed,silent){
   G.grid['0,0']={edges:first.edges.slice(),centre:first.centre,by:null};
   refill();say('The first land is laid: '+describe(first)+'.');
   ensurePlayable();if(!silent){UI={sel:null,pending:null,hover:null,region:null};if(names.length>1){setMe(0);writeHash();}save();show();}}
+const bonusOn=()=>lsGet('firstland.bonus')!=='off';
+function newPractice(length,seed,bonus){newGame(['You'],length,seed,true);G.bonus=bonus!=null?!!bonus:bonusOn();UI={sel:null,pending:null,hover:null,region:null};save();show();}
 function describe(t){const s=new Set(t.edges);return s.size===1?'all '+BNAME[t.centre]:[...s].map(b=>BNAME[b]).join(' and ');}
 function refill(){while(G.row.length<6&&G.bag.length)G.row.push(G.bag.pop());}
 function say(t){G.log.push(t);if(G.log.length>60)G.log.shift();}
@@ -282,7 +290,7 @@ function applyMove(i,x,y,r){const t=G.row[i];if(!t||G.grid[K(x,y)]||!fits(t,x,y)
   G.row.splice(i,1);G.laid++;G.moves.push([i,x,y,r]);G.flash=[];const who=G.players[G.cur];
   const R=regions();const key=K(x,y);const gained=[];
   for(const r2 of R){if(!r2.done||G.scored[r2.key]!=null)continue;if(!r2.cells.has(key)){G.scored[r2.key]=0;continue;}
-    const pts=r2.size>=MIN_REGION?r2.size:0;G.scored[r2.key]=pts;G.flash.push({key:r2.key,pts,size:r2.size});if(pts){who.score+=pts;gained.push('a '+BNAME[r2.b]+' region of '+r2.size+' emblems (+'+pts+')');}
+    const pts=regionPts(r2.size);G.scored[r2.key]=pts;G.flash.push({key:r2.key,pts,size:r2.size});if(pts){who.score+=pts;gained.push('a '+BNAME[r2.b]+' region of '+r2.size+' emblems (+'+pts+(pts>r2.size?', '+(pts-r2.size)+' of it the big-region bonus':'')+')');}
     else gained.push('a '+BNAME[r2.b]+' region with '+r2.size+(r2.size===1?' emblem':' emblems')+' (scores nothing)');}
   say(who.name+(who.name==='You'?' lay ':' lays ')+describe(t)+(gained.length?(who.name==='You'?' and finish ':' and finishes ')+gained.join(', '):'')+'.');
   for(const c of G.coms){if(c.by!=null)continue;const def=COMMISSIONS.find(d=>d.id===c.id);if(def.test(R)){c.by=G.cur;who.score+=def.pts;say(who.name+(who.name==='You'?' fulfil ':' fulfils ')+def.name+' (+'+def.pts+').');}}
@@ -723,7 +731,7 @@ function show(){
   $('scoreTag').innerHTML=G.players.length===1?'<b>'+G.players[0].score+'</b><span>'+(G.players[0].score===1?'point':'points')+'</span>':'';
   $('scores').innerHTML=G.players.map((p,i)=>'<tr class="'+(i===G.cur&&!G.over?'cur':'')+'"><td>'+esc(p.name)+'</td><td class="r">'+p.score+'</td></tr>').join('');
   const practice=G.players.length===1&&!G.daily&&!G.challenge;
-  $('progress').innerHTML=(practice?'<span class="acts" style="margin:0 0 6px"><button type="button" id="restartBtn">Start over (same tiles)</button><button type="button" id="freshBtn">New map</button></span><br>':'')+G.laid+' of '+G.limit+' tiles laid · '+G.bag.length+' in the bag'+(G.players.length===1?' · the mark to beat: '+SOLO_MARK[G.length]:'');
+  $('progress').innerHTML=(practice?'<span class="acts" style="margin:0 0 6px"><button type="button" id="restartBtn">Start over (same tiles)</button><button type="button" id="freshBtn">New map</button></span><br>':'')+G.laid+' of '+G.limit+' tiles laid · '+G.bag.length+' in the bag'+(G.bonus?' · big-region bonus on':'')+(G.players.length===1?' · the mark to beat: '+SOLO_MARK[G.length]:'');
   {const R0=R;const best=d=>{if(!d.need)return null;let m=0;for(const r of R0)if(r.done&&r.b===d.b)m=Math.max(m,r.size);return m;};
    const status=(c,d)=>{if(c.by!=null)return G.players.length>1?'Fulfilled by '+esc(G.players[c.by].name):'Done ✓';const m=best(d);return m==null?'':m?'Biggest finished: '+m:'None finished yet';};
    $('coms').innerHTML=G.coms.map(c=>{const d=COMMISSIONS.find(x=>x.id===c.id);const st=status(c,d);return '<div><span><b>'+d.name+'</b><br>'+d.text+(st?'<br><span class="'+(c.by!=null?'by':'cs-best')+'">'+st+'</span>':'')+'</span><span class="pts">'+d.pts+'</span></div>';}).join('');
@@ -736,7 +744,7 @@ function show(){
   $('popTitle').textContent=mode==='region'?(G.names[reg.key]||(reg.done?'A finished ':'An open ')+BNAME[reg.b]):mode==='legend'?'The legend':mode==='log'?'The chronicle':'';
   if(reg){const r=reg;
     const about='<p class="hint" style="color:var(--ink)">'+(G.names[r.key]?'A finished '+BNAME[r.b]+' region with ':r.done?'It has ':'It has ')+'<b>'+r.size+(r.size===1?' emblem':' emblems')+'</b>. '+
-      (r.done?(r.size>=MIN_REGION?'It scored '+(G.scored[r.key]||r.size)+'.':'Too small to score.'):'It still runs to the edge of the map in '+r.openN+(r.openN===1?' place':' places')+'. Finished now, it would score '+(r.size>=MIN_REGION?r.size:'nothing ('+MIN_REGION+' emblems needed)')+'.')+'</p>';
+      (r.done?(r.size>=MIN_REGION?'It scored '+(G.scored[r.key]||regionPts(r.size))+'.':'Too small to score.'):'It still runs to the edge of the map in '+r.openN+(r.openN===1?' place':' places')+'. Finished now, it would score '+(r.size>=MIN_REGION?regionPts(r.size):'nothing ('+MIN_REGION+' emblems needed)')+'.')+'</p>';
     if(!r.done||G.view){$('namer').innerHTML=about;}else
     $('namer').innerHTML=about+'<form class="namer" id="nameForm"><input type="text" id="nameIn" maxlength="40" enterkeyhint="done" autocapitalize="words" aria-label="Region name" placeholder="Name this '+BNAME[r.b]+'" value="'+esc(G.names[r.key]||'')+'"><button type="submit" class="primary">Name it</button></form>';
     const inp=$('nameIn');if(inp&&document.activeElement!==inp)inp.focus({preventScroll:true});}
@@ -756,12 +764,14 @@ function renderSetup(){
    '<div class="choices"><button type="button" class="choice'+(UI.soloOpen?' on':'')+'" id="startBtn" aria-expanded="'+(UI.soloOpen?'true':'false')+'"><span class="ct">Solo Practice</span><span class="cs">'+(practice?'A map in progress, or a new one':'Choose how many tiles')+'</span></button>'+
    '<button type="button" class="choice primary" id="dailyBtn"><span class="ct">'+(daily?'Continue Today’s Map':'Play Today’s Map')+'</span><span class="cs">Compare against friends.</span></button>'+
    (UI.soloOpen?'<div class="solo">'+(practice?'<button type="button" class="choice" id="contBtn"><span class="ct">Continue</span><span class="cs">'+practice.laid+' of '+practice.limit+' tiles laid · '+practice.players[0].score+' points</span></button><p class="hint" style="margin:10px 0 6px">Or start a new map:</p>':'<p class="hint" style="margin:0 0 6px">How many tiles?</p>')+
+     '<label class="bonusopt"><input type="checkbox" id="bonusChk"'+(bonusOn()?' checked':'')+'> Big-region bonus <span class="hint">(on trial: +2 at 6 emblems, +5 at 10)</span></label>'+
      '<div class="lens">'+['short','standard','grand'].map(l=>'<button type="button" class="choice len" data-len="'+l+'"><span class="ct">'+l[0].toUpperCase()+l.slice(1)+'</span><span class="cs">'+LENGTHS[l]+' tiles<br>mark '+SOLO_MARK[l]+'</span></button>').join('')+'</div></div>':'')+'</div></div>';
   if(LB_URL){$('setupView').querySelector('.setup').insertAdjacentHTML('beforeend','<button type="button" class="choice lbdoor" id="lbDoor"><span class="ct">Leaderboard</span><span class="cs">Today’s best maps</span></button>');$('lbDoor').addEventListener('click',()=>openBoard());}
   $('dailyBtn').addEventListener('click',startDaily);
   $('startBtn').addEventListener('click',()=>{UI.soloOpen=!UI.soloOpen;renderSetup();});
   const cb=$('contBtn');if(cb)cb.addEventListener('click',()=>{G=practice;UI={sel:null,pending:null,hover:null,region:null};show();});
-  for(const b of document.querySelectorAll('.len'))b.addEventListener('click',()=>{const l=b.dataset.len;UI={sel:null,pending:null,hover:null,region:null};newGame(['You'],l);});
+  const bc=$('bonusChk');if(bc)bc.addEventListener('change',()=>lsSet('firstland.bonus',bc.checked?'on':'off'));
+  for(const b of document.querySelectorAll('.len'))b.addEventListener('click',()=>{const l=b.dataset.len;UI={sel:null,pending:null,hover:null,region:null};newPractice(l);});
 }
 function save(){if(G&&G.view)return;try{localStorage.setItem('firstland.game',JSON.stringify(G));}catch(e){}}
 
@@ -779,7 +789,7 @@ $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(
   if(e.target.id==='lbSubmit'){submitMap();return;}if(e.target.id==='lbOpen'){try{history.replaceState(null,'',location.href.split('#')[0]);}catch(x){}openBoard(G.view?G.view.date:G.daily);return;}
   if(e.target.id==='dailyGo'){startDaily();return;}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
-$('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newGame(['You'],G.length,G.seed);if(e.target.id==='freshBtn')newGame(['You'],G.length);});
+$('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newPractice(G.length,G.seed,G.bonus);if(e.target.id==='freshBtn')newPractice(G.length);});
 $('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
 $('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
 document.addEventListener('keydown',e=>{if(!G)return;if(e.target.tagName==='INPUT'){if(e.key==='Escape'&&e.target.id==='nameIn')closePop();return;}

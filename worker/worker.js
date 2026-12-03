@@ -30,6 +30,9 @@ function edgeIndexToward(x,y,nx,ny){const g=geo(x,y);for(let i=0;i<3;i++){const 
 const LENGTHS={short:48,standard:72,grand:120};
 const SOLO_MARK={short:25,standard:50,grand:95}; /* from Jamie's scores, 2026-11-30: 26 on a short map, 50-55 on standard; grand extrapolated */
 const MIN_REGION=2;
+const BIG_BONUS=[[10,5],[6,2]];
+const bigBonus=size=>{for(const [at,b] of BIG_BONUS)if(size>=at)return b;return 0;};
+const regionPts=size=>size<MIN_REGION?0:size+(G&&G.bonus?bigBonus(size):0);
 const COMMISSIONS=[
   {id:'sea',need:4,short:'Sea · 4+ emblems',b:'W',name:'Inland Sea',text:'A finished sea with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='W'&&r.size>=4)},
   {id:'range',need:4,short:'Mountains · 4+ emblems',b:'M',name:'The Long Range',text:'A finished mountain range with 4+ emblems',pts:4,test:R=>R.some(r=>r.done&&r.b==='M'&&r.size>=4)},
@@ -84,7 +87,7 @@ function applyMove(i,x,y,r){const t=G.row[i];if(!t||G.grid[K(x,y)]||!fits(t,x,y)
   G.row.splice(i,1);G.laid++;G.moves.push([i,x,y,r]);G.flash=[];const who=G.players[G.cur];
   const R=regions();const key=K(x,y);const gained=[];
   for(const r2 of R){if(!r2.done||G.scored[r2.key]!=null)continue;if(!r2.cells.has(key)){G.scored[r2.key]=0;continue;}
-    const pts=r2.size>=MIN_REGION?r2.size:0;G.scored[r2.key]=pts;G.flash.push({key:r2.key,pts,size:r2.size});if(pts){who.score+=pts;gained.push('a '+BNAME[r2.b]+' region of '+r2.size+' emblems (+'+pts+')');}
+    const pts=regionPts(r2.size);G.scored[r2.key]=pts;G.flash.push({key:r2.key,pts,size:r2.size});if(pts){who.score+=pts;gained.push('a '+BNAME[r2.b]+' region of '+r2.size+' emblems (+'+pts+(pts>r2.size?', '+(pts-r2.size)+' of it the big-region bonus':'')+')');}
     else gained.push('a '+BNAME[r2.b]+' region with '+r2.size+(r2.size===1?' emblem':' emblems')+' (scores nothing)');}
   say(who.name+(who.name==='You'?' lay ':' lays ')+describe(t)+(gained.length?(who.name==='You'?' and finish ':' and finishes ')+gained.join(', '):'')+'.');
   for(const c of G.coms){if(c.by!=null)continue;const def=COMMISSIONS.find(d=>d.id===c.id);if(def.test(R)){c.by=G.cur;who.score+=def.pts;say(who.name+(who.name==='You'?' fulfil ':' fulfils ')+def.name+' (+'+def.pts+').');}}
