@@ -438,8 +438,12 @@ async function mapImage(){const svg=$('board');const vb=svg.getAttribute('viewBo
   const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return new File([blob],'first-land-'+(G.daily||'map')+'.png',{type:'image/png'});}
 function signField(){return '<input type="text" id="signName" maxlength="24" placeholder="Sign your map (your name)" aria-label="Your name, for the challenge" value="'+esc(myName())+'" style="width:100%">';}
 function mapButton(){prepareMap();return UI.mapFailed?'':'<button type="button" class="primary" id="mapShare"'+(UI.mapFile?'':' disabled')+'>'+(UI.mapFile?'Share my map':'Drawing your map…')+'</button>';}
-function prepareMap(){if(UI.mapFile||UI.mapBusy||!G||!G.over||G.players.length>1)return;UI.mapBusy=true;
-  mapImage().then(f=>{UI.mapFile=f;UI.mapBusy=false;show();}).catch(()=>{UI.mapBusy=false;UI.mapFailed=true;show();});}
+function prepareMap(){if(UI.mapFile||UI.mapBusy||!G||!G.over||G.players.length>1)return;UI.mapBusy=true;const ui=UI,g=G,gen=UI.mapGen|0;
+  /* the picture belongs to the map and the names it was drawn from: one that arrives after either has changed is dropped, or drawn again */
+  mapImage().then(f=>{ui.mapBusy=false;if(UI!==ui||G!==g)return;if((UI.mapGen|0)!==gen){prepareMap();return;}UI.mapFile=f;mapButtonState();})
+    .catch(()=>{ui.mapBusy=false;if(UI!==ui||G!==g)return;UI.mapFailed=true;show();});}
+/* set the map button in place: redrawing the whole row of buttons would swallow a tap in flight and close the keyboard on a name being typed */
+function mapButtonState(){const mb=$('mapShare');if(!mb||$('gameView').hidden){show();return;}mb.disabled=!UI.mapFile;mb.textContent=UI.mapFile?'Share my map':'Drawing your map…';}
 async function shareMap(){const f=UI.mapFile;if(!f)return;const text=shareText();
   try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text});UI.mapShared=true;show();return;}}catch(e){if(e&&e.name==='AbortError')return;}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();UI.mapSaved=true;show();}
@@ -790,8 +794,11 @@ $('acts').addEventListener('click',e=>{const m=e.target.closest('[data-me]');if(
   if(e.target.id==='dailyGo'){startDaily();return;}
   if(e.target.id==='layBtn')lay();if(e.target.id==='backBtn'){UI.pending=null;show();}});
 $('progress').addEventListener('click',e=>{if(e.target.id==='restartBtn')newPractice(G.length,G.seed,G.bonus);if(e.target.id==='freshBtn')newPractice(G.length);});
-$('acts').addEventListener('change',e=>{if(e.target.id==='signName'){lsSet('firstland.name',e.target.value.trim().slice(0,24));UI.mapFile=null;show();}});
-$('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;save();show();});
+/* the name is kept as it is typed, and nothing is redrawn: a redraw on leaving the field replaced the button under the finger, so the first tap on it did nothing */
+const keepName=e=>{if(e.target.id==='signName')lsSet('firstland.name',e.target.value.trim().slice(0,24));};
+$('acts').addEventListener('input',keepName);
+$('acts').addEventListener('change',e=>{if(e.target.id!=='signName')return;keepName(e);UI.mapFile=null;UI.mapGen=(UI.mapGen|0)+1;const mb=$('mapShare');if(mb){mb.disabled=true;mb.textContent='Drawing your map…';}prepareMap();});
+$('namer').addEventListener('submit',e=>{e.preventDefault();const v=$('nameIn').value.trim();if(v)G.names[UI.region]=v;else delete G.names[UI.region];lsSet('firstland.names.'+G.seed,JSON.stringify(G.names));UI.region=null;UI.mapFile=null;UI.mapGen=(UI.mapGen|0)+1;save();show();});
 document.addEventListener('keydown',e=>{if(!G)return;if(e.target.tagName==='INPUT'){if(e.key==='Escape'&&e.target.id==='nameIn')closePop();return;}
   const k=e.key.toLowerCase();
   if(k==='escape'||k==='q'){if(UI.pending)UI.pending=null;else{UI.sel=null;UI.region=null;UI.pop=null;}show();}
@@ -812,7 +819,7 @@ function fromHash(){const h=location.hash||'';
   if(h.startsWith('#c=')){const c=parseChallenge(decodeURIComponent(h.slice(3)));if(c){startChallenge(c);return true;}}
   if(!h.startsWith('#g='))return false;const err=replay(decodeURIComponent(h.slice(3)));
   UI={sel:null,pending:null,hover:null,region:null,err};if(G){noteSeen(false);save();}return true;}
-window.addEventListener('hashchange',()=>{if(fromHash())show();});
+window.addEventListener('hashchange',()=>{if(fromHash())show();else if(G&&G.view&&!location.hash)openBoard(G.view.date);}); /* Back from someone's map: the board it was opened from */
 const start=d=>{if(fromHash()){show();return;}if(d&&d.G)G=d.G;show();};
 if(window.claude&&window.claude.hot&&window.claude.hot.ready)window.claude.hot.ready(start);else start(window.claude&&window.claude.hot&&window.claude.hot.data);
 window.__fl={get G(){return G},regions,slotsFor,lay,get UI(){return UI},newGame,encode,replay,applyMove};
